@@ -285,6 +285,8 @@ aside{position:sticky;top:76px;align-self:start;max-height:calc(100vh - 90px);ov
 .sec{border-top:1px solid var(--line);padding-top:14px;margin-top:14px}
 .sec h3{margin:0 0 10px;font-size:16px}
 .kvs{font-size:14px;color:var(--mute);margin:0 0 10px}
+.prog{height:6px;background:var(--chip);border-radius:3px;overflow:hidden;margin:10px 0}.prog i{display:block;height:100%;background:var(--acc);width:0;transition:width .2s}
+.imprev summary{cursor:pointer;font-weight:600;margin:8px 0}.imprev ul{margin:4px 0 8px;padding-left:20px;font-size:14px;max-height:220px;overflow:auto}
 .toast{position:fixed;bottom:calc(20px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 8px 8px 16px;border-radius:22px;z-index:90;font-size:14px;display:none;align-items:center;gap:10px;max-width:92vw}
 .toast button{background:none;border:1px solid color-mix(in srgb,var(--bg) 40%,transparent);color:var(--bg);border-radius:16px;padding:4px 12px;cursor:pointer;font-weight:600}
 .toast.on{display:flex}
@@ -306,6 +308,7 @@ aside{position:sticky;top:76px;align-self:start;max-height:calc(100vh - 90px);ov
   <div class="mh"><h2 id="setTitle">Settings</h2><button class="ib" data-close="setbox">Close</button></div>
   <p class="kvs" id="setInfo"></p>
   <div style="display:flex;flex-wrap:wrap;gap:8px">
+   <button class="ib primary" id="goImport">Import from file</button>
    <button class="ib" id="goSync">Sync now</button>
   </div>
   <form class="sec" id="setForm" autocomplete="off">
@@ -323,6 +326,20 @@ aside{position:sticky;top:76px;align-self:start;max-height:calc(100vh - 90px);ov
    <button class="ib" id="forget">Forget this device</button>
    <p class="hint">Forgetting clears the passcode, token, key and cached copy from this browser only. Your data on GitHub is untouched.</p>
   </div>
+ </div>
+</div>
+
+<div class="modal" id="importbox" role="dialog" aria-modal="true" aria-labelledby="impTitle">
+ <div class="mb">
+  <div class="mh"><h2 id="impTitle">Import from file</h2><button class="ib" data-close="importbox">Close</button></div>
+  <div id="imp1">
+   <p class="kvs">Pick an import file (.json), such as the Reader books or Kindle books file. Each book is looked up on Google Books and Open Library and matched with the books you already have. You see a preview before anything is saved.</p>
+   <div class="field"><label for="iFile">File</label><input id="iFile" type="file" accept=".json,application/json"></div>
+   <div class="err" id="iErr" role="alert"></div>
+   <button class="ib primary" id="iGo">Read file and fetch details</button>
+  </div>
+  <div id="imp2" hidden><p class="kvs" id="iProgTxt">Reading…</p><div class="prog"><i id="iProg"></i></div><p class="hint">This takes a few minutes for a few hundred books. Keep this window open.</p></div>
+  <div id="imp3" hidden></div>
  </div>
 </div>
 
@@ -442,11 +459,11 @@ async function lookup(seed){
 }
 /* One book, many formats (spec 4.5): ISBN, then Google ID, then Open Library work, then title + first author.
    Returns {x, sure}. A title+author match where both have ISBNs but none shared is unsure ("checkedition"). */
-function findMatch(b,exclude){
- for(const x of S.lib){if(x.id==exclude)continue;
+function findMatch(b,exclude,list=S.lib){
+ for(const x of list){if(x.id==exclude)continue;
   if(b.isbns.some(i=>x.isbns.includes(i))||(b.googleId&&b.googleId==x.googleId)||(b.olWork&&b.olWork==x.olWork))return {x,sure:true}}
  const t=normT(b.title),a=normA(b.authors);if(!t)return null;
- const x=S.lib.find(x=>x.id!=exclude&&normT(x.title)==t&&normA(x.authors)==a);
+ const x=list.find(x=>x.id!=exclude&&normT(x.title)==t&&normA(x.authors)==a);
  return x?{x,sure:!(b.isbns.length&&x.isbns.length)}:null;
 }
 function mergeInto(x,b){
@@ -492,7 +509,10 @@ function loadCache(){const c=ls.get(K_CACHE);if(!c)return;Object.assign(S,{index
 function saveCache(){ls.set(K_CACHE,{index:S.index,indexSha:S.indexSha,indexDirty:S.indexDirty,lib:S.lib,libSha:S.libSha,ovr:S.ovr,ovrSha:S.ovrSha,ovrDirty:S.ovrDirty,pending:S.pending})}
 function applyOp(list,op){const i=list.findIndex(b=>b.id==(op.t=='put'?op.b.id:op.id));if(op.t=='put'){if(i>=0)list[i]=op.b;else list.push(op.b)}else if(i>=0)list.splice(i,1)}
 function ovr(){return Object.assign({},DEFAULT_OVR,S.ovr)}
-function change(ops){for(const o of ops){applyOp(S.lib,o);S.pending.push(o)}saveCache();rebuild();scheduleSave()}
+/* Pending changes are stored as {t:'put',id} or {t:'del',id}; a replay takes the book from this device's
+   current copy (older full-copy ops {t:'put',b} still work). This keeps big imports within browser storage. */
+function change(ops){for(const o of ops){applyOp(S.lib,o);S.pending.push(o.t=='put'?{t:'put',id:o.b.id}:{t:'del',id:o.id})}saveCache();rebuild();scheduleSave()}
+function replay(list,ops,local){for(const o of ops){if(o.t=='del'){applyOp(list,o);continue}const b=o.b?o.b:local.find(x=>x.id==o.id);if(b)applyOp(list,{t:'put',b})}}
 const put=b=>change([{t:'put',b}]);
 function setOverride(key,val){S.ovr[key]=val;S.ovrDirty=true;saveCache();scheduleSave()}
 let saveT,saving=false,again=false;
@@ -513,7 +533,7 @@ async function saveLib(){
  try{S.libSha=await ghPut('data/library.json',{books:S.lib},S.libSha,msg)}
  catch(e){
   if(!e.conflict)throw e;
-  const r=await ghGet('data/library.json');const list=r?(r.data.books||[]):[];ops.forEach(o=>applyOp(list,o));S.lib=list;S.libSha=r?r.sha:null;
+  const r=await ghGet('data/library.json');const list=r?(r.data.books||[]):[];replay(list,ops,S.lib);S.lib=list;S.libSha=r?r.sha:null;
   S.libSha=await ghPut('data/library.json',{books:S.lib},S.libSha,msg);rebuild();
  }
  S.pending=S.pending.slice(ops.length);
@@ -539,7 +559,7 @@ async function syncDown(){
   const [idx,ov,lib]=await Promise.all([ghGet('data/index.json'),ghGet('data/overrides.json'),ghGet('data/library.json')]);
   if(idx){S.index={version:1,count:idx.data.count||0};S.indexSha=idx.sha}
   if(ov){S.ovr=Object.assign({},ov.data,S.ovrDirty?S.ovr:{});S.ovrSha=ov.sha}
-  if(lib){const list=lib.data.books||[];S.pending.forEach(o=>applyOp(list,o));S.lib=list;S.libSha=lib.sha}
+  if(lib){const list=lib.data.books||[];replay(list,S.pending,S.lib);S.lib=list;S.libSha=lib.sha}
   saveCache();setDot(hasPending()?'saving':'ok');hideBanner();rebuild();
  }catch(e){setDot('err',e.message)}
  finally{syncing=false}
@@ -843,6 +863,73 @@ async function useMatch(i,btn){
  }catch(e){btn.disabled=false;toast("Couldn't use that match: "+e.message)}
 }
 
+/* ---------- Import from file (spec 7) ----------
+   File: {source, books:[{title, authors, isbn, format, themes, highlights, readwiseId, added, shelf?}]}.
+   source "flags-update" only updates the highlights flag on matching books (spec 7.4). */
+async function pool(items,n,fn,onEach){let i=0,done=0;const out=new Array(items.length);await Promise.all(Array.from({length:n},async()=>{while(i<items.length){const k=i++;for(let a=0;a<3;a++){try{out[k]=await fn(items[k]);break}catch(e){out[k]={error:e.message,row:items[k]};await sleep(1500*(a+1))}}onEach&&onEach(++done)}}));return out}
+let IMP=null;
+function openImport(){IMP=null;$('imp1').hidden=false;['imp2','imp3'].forEach(i=>$(i).hidden=true);$('imp3').innerHTML='';$('iErr').textContent='';$('iFile').value='';$('setbox').classList.remove('on');$('importbox').classList.add('on')}
+function prog(n,t,what='Fetching book details'){$('iProgTxt').textContent=`${what}… ${n}/${t}`;$('iProg').style.width=(n/Math.max(1,t)*100)+'%'}
+const rowLabel=r=>`${r.title||r.isbn}${(r.authors||[])[0]?' · '+r.authors[0]:''}`;
+$('iGo').onclick=async()=>{
+ $('iErr').textContent='';const f=$('iFile').files[0];if(!f){$('iErr').textContent='Pick a file first.';return}
+ let data;try{data=JSON.parse(await f.text())}catch(e){$('iErr').textContent="That file isn't a valid import file (JSON).";return}
+ const rows=(data.books||[]).filter(r=>r&&(r.title||r.isbn));if(!rows.length){$('iErr').textContent='No books found in that file.';return}
+ const source=String(data.source||'import');
+ if(source=='flags-update'){previewFlags(rows);return}
+ $('imp1').hidden=true;$('imp2').hidden=false;prog(0,rows.length);
+ const built=await pool(rows,3,async r=>{
+  const b=await lookup({title:r.title||'',authors:r.authors||[],isbn:toIsbn13(r.isbn)});
+  if(b.flag=='nomatch'){b.title=r.title||b.title;b.authors=r.authors||b.authors}
+  Object.assign(b,{formats:FMT[r.format]?[r.format]:[],themes:[...new Set(r.themes||[])],highlights:!!r.highlights,readwiseId:r.readwiseId||null,added:/^\d{4}-\d{2}-\d{2}$/.test(r.added||'')?r.added:today(),source,shelf:SH[r.shelf]?r.shelf:'owned',reads:[]});
+  return b;
+ },n=>prog(n,rows.length));
+ const failed=built.filter(b=>b&&b.error).map(b=>b.row),ok=built.filter(b=>b&&!b.error);
+ // One book, many formats (spec 4.5): merge into books you already have, and duplicates within the file.
+ const merged=new Map(),adds=[],fmtAdded=[],same=[];let inFile=0;
+ for(const b of ok){
+  const pool_=[...S.lib.map(x=>merged.get(x.id)||x),...adds];
+  const m=findMatch(b,null,pool_);
+  // Same title and author, already owned in this format: the same book in another edition, not a question for Ola.
+  if(m&&!m.sure&&b.formats.some(f=>m.x.formats.includes(f)))m.sure=true;
+  if(m&&m.sure){
+   const ai=adds.indexOf(m.x);
+   if(ai>=0){adds[ai]=mergeInto(m.x,b);inFile++;continue}
+   const mm=mergeInto(m.x,b);
+   if(mm.formats.length>m.x.formats.length||mm.isbns.length>m.x.isbns.length||mm.themes.length>m.x.themes.length||mm.highlights!=m.x.highlights){merged.set(m.x.id,mm);if(mm.formats.length>m.x.formats.length)fmtAdded.push(mm.title)}else same.push(m.x.title);
+   continue;
+  }
+  if(m){b.flag=b.flag||'checkedition';b._like=m.x.title}
+  const used=new Set([...S.lib.map(x=>x.id),...adds.map(x=>x.id)]);if(used.has(b.id))b.id+='_'+Math.random().toString(36).slice(2,7);
+  adds.push(b);
+ }
+ IMP={source,adds,merged,fmtAdded,same,inFile,failed,total:rows.length};showImpPreview();
+};
+function showImpPreview(){
+ const I=IMP,fl=I.adds.filter(b=>b.flag),noCover=I.adds.filter(b=>!b.cover&&!b.flag).length;
+ const list=(title,a,open)=>a.length?`<details class="imprev"${open?' open':''}><summary>${title}</summary><ul>${a.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></details>`:'';
+ $('imp2').hidden=true;$('imp3').hidden=false;
+ $('imp3').innerHTML=`<h3 style="margin:0 0 6px;font-size:22px">${pl(I.total,'book')} in the file</h3>
+ <p class="kvs"><b>${I.adds.length}</b> new to your shelves · <b>${I.merged.size}</b> already here, updated${I.fmtAdded.length?` (${pl(I.fmtAdded.length,'format')} added)`:''} · <b>${I.same.length}</b> already here, no change${I.inFile?` · ${I.inFile} duplicate${I.inFile>1?'s':''} in the file merged`:''}${noCover?` · ${noCover} without a cover`:''}${I.failed.length?` · <span style="color:var(--red)">${I.failed.length} couldn't be looked up</span>`:''}</p>
+ ${fl.length?`<div class="sec"><h3>${pl(fl.length,'book')} need${fl.length>1?'':'s'} your decision</h3>${fl.map(b=>`<div class="flag"><p><b>${esc(b.title)}</b>${b.authors[0]?' · '+esc(b.authors[0]):''}: ${b.flag=='nomatch'?'no match on Google Books or Open Library.':`looks like <b>${esc(b._like)}</b>, already on your shelves, but with a different ISBN.`}</p><button class="ib" data-imp="keep" data-e="${esc(b.id)}">Keep</button><button class="ib" data-imp="skip" data-e="${esc(b.id)}">Don't import</button></div>`).join('')}<p class="hint">Anything you leave here is imported with a flag, so you can decide later from the "needs your decision" list.</p></div>`:'<p class="kvs">Nothing needs your decision.</p>'}
+ ${list('Formats added to books you already have',I.fmtAdded)}${list("Couldn't be looked up (import the file again later to retry)",I.failed.map(rowLabel),true)}
+ <div class="sec" style="display:flex;gap:8px;flex-wrap:wrap"><button class="ib primary" id="iCommit" ${I.adds.length||I.merged.size?'':'disabled'}>Save to Read Tracker</button><button class="ib" data-close="importbox">Cancel</button></div>`;
+}
+function impAct(kind,id){const b=IMP.adds.find(z=>z.id==id);if(!b)return;if(kind=='keep'){b.flag=null;delete b._like}if(kind=='skip')IMP.adds=IMP.adds.filter(z=>z!==b);showImpPreview()}
+function commitImport(){
+ const I=IMP;const ops=[...I.adds.map(b=>{const c={...b};delete c._like;return {t:'put',b:c}}),...[...I.merged.values()].map(b=>({t:'put',b}))];
+ change(ops);$('importbox').classList.remove('on');st.shelf='owned';clearAll();limit=150;render();saveAll();
+ toast(`Imported: ${pl(I.adds.length,'new book')}, ${I.merged.size} updated`);IMP=null;
+}
+function previewFlags(rows){
+ const upd=[],miss=[];
+ for(const r of rows){const seed=blank({title:r.title||'',authors:r.authors||[],isbns:toIsbn13(r.isbn)?[toIsbn13(r.isbn)]:[]});const m=findMatch(seed);
+  if(!m||!m.sure){miss.push(rowLabel(r));continue}
+  const want=!!r.highlights;if(m.x.highlights!=want||(r.readwiseId&&m.x.readwiseId!=r.readwiseId))upd.push({...copy(m.x),highlights:want,readwiseId:r.readwiseId||m.x.readwiseId})}
+ IMP={flagsOnly:upd};$('imp1').hidden=true;$('imp3').hidden=false;
+ $('imp3').innerHTML=`<h3 style="margin:0 0 6px;font-size:22px">Highlights flags update</h3><p class="kvs"><b>${upd.length}</b> to change · ${rows.length-upd.length-miss.length} already right · ${miss.length} not found in your library</p>${miss.length?`<details class="imprev"><summary>Not found</summary><ul>${miss.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></details>`:''}<div class="sec" style="display:flex;gap:8px"><button class="ib primary" id="iFlagsGo" ${upd.length?'':'disabled'}>Update ${pl(upd.length,'book')}</button><button class="ib" data-close="importbox">Cancel</button></div>`;
+}
+
 /* ---------- Settings ---------- */
 function openSettings(){$('setInfo').textContent=`Connected to ${cfg.owner}/${cfg.repo} · ${pl(S.lib.length,'book')}`;$('uOwner').value=cfg.owner;$('uRepo').value=cfg.repo;['uToken','uGb','uPass'].forEach(i=>$(i).value='');$('uErr').textContent='';closeF();$('setbox').classList.add('on')}
 async function checkConn(c){
@@ -865,7 +952,7 @@ function boot(){
 }
 /* ---------- Self-update (as Screen Log v3.3) ----------
    Bump BUILD here AND in version.json on every deploy, in the same commit. */
-const BUILD='2026-12-13.1';
+const BUILD='2026-12-13.2';
 async function checkUpdate(){
  if(window.RT_TEST)return;
  try{
@@ -909,7 +996,7 @@ $('setForm').onsubmit=async e=>{
 };
 $('lockNow').onclick=()=>{try{sessionStorage.removeItem(K_UNLOCK)}catch(e){}cfg.remember=false;ls.set(K_CFG,cfg);$('setbox').classList.remove('on');show('lock')};
 $('forget').onclick=async()=>{if(hasPending()&&!await ask('Unsaved changes','Some changes have not reached GitHub yet and will be lost. Forget this device anyway?','Forget'))return;if(!hasPending()&&!await ask('Forget this device?','This clears your passcode, token, Google Books key and cached copy from this browser. Your data on GitHub is untouched.','Forget'))return;[K_CFG,K_CACHE].forEach(ls.del);try{sessionStorage.clear()}catch(e){}location.reload()};
-$('goSync').onclick=()=>{$('setbox').classList.remove('on');syncDown()};
+$('goImport').onclick=openImport;$('goSync').onclick=()=>{$('setbox').classList.remove('on');syncDown()};
 
 /* ---------- Wiring ---------- */
 function setView(v){pref.view=v;ls.set(K_PREF,pref);$('vTile').setAttribute('aria-pressed',v=='tile');$('vList').setAttribute('aria-pressed',v=='list');limit=150;render()}
@@ -957,11 +1044,14 @@ document.addEventListener('click',async e=>{
  if(d.pfm){pickState.fmt=pickState.fmt==d.pfm?'':d.pfm;pickState.draw();return}
  if(t.id=='pickGo'){commitPick(t);return}
  if(t.id=='pickBack'){$('addPick').hidden=true;$('addSearch').hidden=false;return}
+ if(d.imp){impAct(d.imp,d.e);return}
+ if(t.id=='iCommit'){commitImport();return}
+ if(t.id=='iFlagsGo'){change(IMP.flagsOnly.map(b=>({t:'put',b})));$('importbox').classList.remove('on');toast(`Highlights flag updated on ${pl(IMP.flagsOnly.length,'book')}`);IMP=null;return}
  if(t.id=='thAdd'){addTheme();return}
  if(t.id=='synMore'){synOpen=true;openDetail(openId,true);return}
  if(t.id=='dclose'){closeDetail();return}
 });
-document.querySelectorAll('.modal').forEach(m=>m.addEventListener('click',e=>{if(e.target===m&&m.id!='confirmbox'&&m.id!='fmtbox')m.classList.remove('on')}));
+document.querySelectorAll('.modal').forEach(m=>m.addEventListener('click',e=>{if(e.target===m&&!['confirmbox','fmtbox','importbox'].includes(m.id))m.classList.remove('on')}));
 document.addEventListener('keydown',e=>{if(e.key!='Escape')return;if($('confirmbox').classList.contains('on'))return $('cNo').click();if($('fmtbox').classList.contains('on'))return $('fmtNo').click();const m=[...document.querySelectorAll('.modal.on')].pop();if(m)return m.classList.remove('on');if(openId)return closeDetail();closeF()});
 window.addEventListener('pagehide',()=>{if(hasPending())saveAll()});
 boot();
