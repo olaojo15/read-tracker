@@ -105,6 +105,7 @@ header{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--bg) 9
   <div class="seg" role="group" aria-label="View">
    <button id="vTile" aria-pressed="true" title="Tile view">▦<span class="onlywide">&nbsp;Tiles</span></button>
    <button id="vList" aria-pressed="false" title="List view">☰<span class="onlywide">&nbsp;List</span></button>
+   <button id="vNotes" aria-pressed="false" title="Notes view">✎<span class="onlywide">&nbsp;Notes</span></button>
   </div>
   <button class="ib onlynarrow" id="openF">Filters <b id="fCount"></b></button>
   <button class="ib nophone" id="theme" aria-label="Switch light or dark">◐</button>
@@ -136,6 +137,8 @@ aside{position:sticky;top:76px;align-self:start;max-height:calc(100vh - 90px);ov
  <div class="fg"><span class="fl">Year finished</span><div class="chips" id="fYear"></div></div>
  <div class="fg"><span class="fl">Month finished</span><div class="chips" id="fMonth"></div></div>
  <div class="fg"><span class="fl">Format</span><div class="chips" id="fFmt"></div></div>
+ <div class="fg"><span class="fl">Favourites</span><div class="chips" id="fFav"><button class="chip" data-fv="0">All books</button><button class="chip" data-fv="1">★ Favourites</button></div></div>
+ <div class="fg"><span class="fl">Notes</span><div class="chips" id="fNt"><button class="chip" data-nt="0">All books</button><button class="chip" data-nt="1">With a note</button></div></div>
  <div class="fg"><span class="fl">Highlights</span><div class="chips" id="fHl"><button class="chip" data-hl="0">All books</button><button class="chip" data-hl="1">Has highlights</button></div></div>
  <div class="fg"><label for="fTheme">Theme</label><select id="fTheme"></select></div>
  <div class="fg"><label for="fCat">Category</label><select id="fCat"></select></div>
@@ -338,6 +341,37 @@ details.more2 summary{cursor:pointer;font-weight:600;font-size:14px;margin:16px 
 .edlink{display:flex;gap:8px}.edlink input{flex:1}
 .field textarea{width:100%;border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:10px 12px;font:16px/1.5 Inter,system-ui,sans-serif;resize:vertical}
 @media(max-width:560px){.edgrid{grid-template-columns:1fr}.edgrid>div:first-child{display:grid;grid-template-columns:100px 1fr;gap:12px;align-items:start}.edcv{margin-top:0}}
+/* notes: journal + writer share one look */
+.jtools{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:4px 0 6px;max-width:720px;margin-inline:auto}
+.jtools .grow{flex:1;color:var(--mute);font-size:14px}
+.jn{max-width:720px;margin:0 auto 34px;background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden;position:relative}
+.strip{height:112px;background-size:cover;background-position:center 28%;opacity:.42;-webkit-mask-image:linear-gradient(#000,transparent);mask-image:linear-gradient(#000,transparent)}
+.jbody{padding:0 28px 22px;margin-top:-58px;position:relative}
+.jn h2,.wcol h1{font-size:clamp(24px,3.2vw,32px);line-height:1.1;margin:0 0 6px}
+.jmeta{font-size:13px;color:var(--mute);margin:0 0 18px}
+.prose{font-size:16px;line-height:1.75;max-width:64ch}
+.prose p{margin:0 0 1em}.prose blockquote{margin:0 0 1em;padding-left:16px;border-left:2px solid var(--red);font-style:italic;color:var(--mute)}
+.jact{display:flex;gap:8px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:12px;margin-top:6px}
+.jact .ib{height:36px;font-size:13px}
+.sel{position:absolute;top:12px;left:12px;z-index:2;background:var(--card);border-radius:10px;padding:6px 10px;display:flex;gap:6px;align-items:center;font-size:13px;box-shadow:var(--shadow)}
+.sel input{width:20px;height:20px}
+.jn.picked{outline:2px solid var(--red)}
+.month.jm{max-width:720px;margin-inline:auto}
+@media(max-width:600px){.jbody{padding:0 18px 18px}.strip{height:90px}.jbody{margin-top:-44px}}
+.writer{position:fixed;inset:0;z-index:80;background:var(--bg);overflow:auto;padding-bottom:env(safe-area-inset-bottom)}
+.wbar{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:12px;padding:calc(10px + env(safe-area-inset-top)) 16px 10px;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.wbar .grow{flex:1}.wbar .kvs{margin:0}
+.wstrip{height:150px;background-size:cover;background-position:center 28%;opacity:.38;-webkit-mask-image:linear-gradient(#000,transparent);mask-image:linear-gradient(#000,transparent)}
+.wcol{max-width:720px;margin:-70px auto 0;padding:0 24px 60px;position:relative}
+.wcol textarea{width:100%;min-height:55vh;border:0;background:transparent;color:var(--ink);font:16px/1.75 Inter,system-ui,sans-serif;resize:none;outline:none;padding:0;display:block}
+.wcol textarea::placeholder{color:var(--mute)}
+.nb{width:min(820px,100%)}
+.mk.star{color:#f5c518}.mk.star svg,.icn.star svg{fill:#f5c518;stroke:#f5c518}.icn.pen{color:var(--mute)}
+.ib[aria-pressed=true] .icn.star svg{fill:currentColor;stroke:currentColor}
+.dnote{border-left:2px solid var(--line);padding-left:14px;margin:0;max-height:9.5em;overflow:hidden}
+.ares{display:grid;grid-template-columns:48px minmax(0,1fr) auto;gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.ares .post{border-radius:2px 4px 4px 2px;box-shadow:none}.ares h4{margin:0;font-size:15px}.ares p{margin:0;font-size:12px;color:var(--mute)}
+.ares .ib{height:36px;font-size:13px}
 .toast{position:fixed;bottom:calc(20px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 8px 8px 16px;border-radius:22px;z-index:90;font-size:14px;display:none;align-items:center;gap:10px;max-width:92vw}
 .toast button{background:none;border:1px solid color-mix(in srgb,var(--bg) 40%,transparent);color:var(--bg);border-radius:16px;padding:4px 12px;cursor:pointer;font-weight:600}
 .toast.on{display:flex}
@@ -432,6 +466,21 @@ details.more2 summary{cursor:pointer;font-weight:600;font-size:14px;margin:16px 
   <div style="display:flex;gap:8px;justify-content:flex-end"><button class="ib" id="cNo">Cancel</button><button class="ib primary" id="cYes">OK</button></div>
  </div>
 </div>
+<div class="writer" id="writer" hidden role="dialog" aria-modal="true" aria-labelledby="wTitle">
+ <div class="wbar"><button class="ib primary" id="wDone">Done</button><span class="grow"></span><span class="kvs" id="wStat"></span><span class="kvs" id="wCount">0 words</span></div>
+ <div class="wstrip" id="wStrip"></div>
+ <div class="wcol"><h1 id="wTitle"></h1><p class="jmeta" id="wMeta"></p>
+  <textarea id="wText" placeholder="Write about it…" aria-label="Note"></textarea>
+  <p class="hint">Blank line for a new paragraph · *italics* · **bold** · start a line with &gt; for a quote</p>
+ </div>
+</div>
+<div class="modal" id="authbox" role="dialog" aria-modal="true" aria-labelledby="authTitle">
+ <div class="mb nb">
+  <div class="mh"><h2 id="authTitle"></h2><button class="ib" data-close="authbox">Close</button></div>
+  <div id="authMine"></div>
+  <div class="sec"><h3>Other books by this author</h3><div id="authOther"></div><p class="hint">From Open Library. Books already on your shelves are left out.</p></div>
+ </div>
+</div>
 <div class="toast" id="toast" role="status"><span id="toastTxt"></span><button id="toastBtn" hidden>Undo</button></div>
 
 <script>
@@ -453,6 +502,8 @@ const FMT_ICON={
  reader:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="M9 12h6M9 15.5h6"/></svg>',
  libby:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9l9-5 9 5"/><path d="M5.5 10.5v7M10 10.5v7M14 10.5v7M18.5 10.5v7M3 20h18"/></svg>',
  audiobook:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="4.5" height="6" rx="1.5"/><rect x="16.5" y="14" width="4.5" height="6" rx="1.5"/></svg>'};
+const ICON_STAR='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg>';
+const ICON_PEN='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13 7l4 4"/></svg>';
 const ICON_HL='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 10.5l-4.5 4.5v3h3l4.5-4.5"/><path d="M9.5 10.5l6-6 4 4-6 6z"/><path d="M4 21h8"/></svg>';
 // Hand corrections (spec 4.1): keys "isbn:<isbn>" or "t:<title>|<author>", values {gb:'<googleId>'} or {ol:'<work>'}.
 const DEFAULT_OVR={};
@@ -673,7 +724,7 @@ const dupFinish=(b,finish,skip)=>b.reads.some((r,j)=>j!==skip&&r.status!='readin
 const copy=b=>JSON.parse(JSON.stringify(b));
 
 /* ---------- View state ---------- */
-const st={shelf:'reading',year:'',months:new Set(),fmt:'',theme:'',cat:'',author:'',hl:false,q:''};
+const st={shelf:'reading',year:'',months:new Set(),fmt:'',theme:'',cat:'',author:'',hl:false,fav:false,nt:false,q:''};
 let limit=150;
 function rebuild(){buildFilters();render();if(openId){if(S.lib.some(b=>b.id==openId))openDetail(openId,true);else closeDetail()}}
 function matches(b,o={}){
@@ -683,11 +734,13 @@ function matches(b,o={}){
  }
  if(st.fmt&&!b.formats.includes(st.fmt))return false;
  if(st.hl&&!b.highlights)return false;
+ if(st.fav&&!b.favourite)return false;
+ if((st.nt||pref.view=='notes')&&!hasNote(b))return false;
  if(st.theme&&!b.themes.includes(st.theme))return false;
  if(st.cat&&!b.categories.includes(st.cat))return false;
  const has=(a,v)=>a.some(n=>fold(n).includes(fold(v)));
  if(st.author&&!has(b.authors,st.author))return false;
- if(st.q&&!has([b.title,b.subtitle,...b.authors,...b.themes,...b.categories,...b.isbns,b.publisher,b.highlights?'highlights':'',b.notes].filter(Boolean),st.q))return false;
+ if(st.q&&!has([b.title,b.subtitle,...b.authors,...b.themes,...b.categories,...b.isbns,b.publisher,b.highlights?'highlights':'',b.favourite?'favourite favorite':'',hasNote(b)?b.note.text:''].filter(Boolean),st.q))return false;
  return true;
 }
 // The finish date a book is filed under on the Read / Didn't finish shelves: its latest matching finished read.
@@ -709,11 +762,11 @@ function buildFilters(){
  options($('fTheme'),cnt('themes'),'All themes');options($('fCat'),cnt('categories'),'All categories');
  $('authList').innerHTML=cnt('authors').slice(0,1500).map(v=>`<option value="${esc(v)}">`).join('');
 }
-const tile=b=>`<button class="tile" data-id="${esc(b.id)}"><div class="post">${cover(b)}${b.highlights?`<span class="marks"><span class="mk hl" title="Has Readwise highlights">${ICON_HL}</span></span>`:''}${b.formats.length?`<span class="fmts">${b.formats.map(f=>fi(f)).join('')}</span>`:''}</div><div class="tt">${esc(b.title)}</div><div class="ts">${esc(b.authors.join(', '))}</div></button>`;
+const tile=b=>`<button class="tile" data-id="${esc(b.id)}"><div class="post">${cover(b)}${b.favourite||hasNote(b)||b.highlights?`<span class="marks">${b.favourite?`<span class="mk star" title="Favourite">${ICON_STAR}</span>`:''}${hasNote(b)?`<span class="mk" title="Has a note">${ICON_PEN}</span>`:''}${b.highlights?`<span class="mk hl" title="Has Readwise highlights">${ICON_HL}</span>`:''}</span>`:''}${b.formats.length?`<span class="fmts">${b.formats.map(f=>fi(f)).join('')}</span>`:''}</div><div class="tt">${esc(b.title)}</div><div class="ts">${esc(b.authors.join(', '))}</div></button>`;
 function row(b){
  const fd=doneReads(b).map(r=>r.finish).sort().pop(),cr=curRead(b);
  const when=b.shelf=='reading'&&cr?`since ${shortDate(cr.start)}`:fd&&(b.shelf=='read'||b.shelf=='dnf')?`${shortDate(fd)}${doneReads(b).find(r=>r.finish==fd).approx?' ≈':''}`:'';
- return `<button class="row" data-id="${esc(b.id)}"><div class="post">${cover(b)}</div><div><h4>${esc(b.title)}${b.highlights?`<span class="icn" title="Has Readwise highlights">${ICON_HL}</span>`:''}</h4><p>${esc(b.authors.join(', '))}${b.published?' · '+esc(b.published):''}${b.formats.length?`<span class="rfm">${b.formats.map(f=>fi(f)).join('')}</span>`:''}</p></div><span class="d"><span class="pill ${b.shelf}">${esc(SH[b.shelf])}</span>${when?`<span>${esc(when)}</span>`:''}</span></button>`;
+ return `<button class="row" data-id="${esc(b.id)}"><div class="post">${cover(b)}</div><div><h4>${esc(b.title)}${b.favourite?`<span class="icn star" title="Favourite">${ICON_STAR}</span>`:''}${hasNote(b)?`<span class="icn pen" title="Has a note">${ICON_PEN}</span>`:''}${b.highlights?`<span class="icn" title="Has Readwise highlights">${ICON_HL}</span>`:''}</h4><p>${esc(b.authors.join(', '))}${b.published?' · '+esc(b.published):''}${b.formats.length?`<span class="rfm">${b.formats.map(f=>fi(f)).join('')}</span>`:''}</p></div><span class="d"><span class="pill ${b.shelf}">${esc(SH[b.shelf])}</span>${when?`<span>${esc(when)}</span>`:''}</span></button>`;
 }
 function sorted(items){
  const t=(a,b)=>fold(a.title).localeCompare(fold(b.title));
@@ -742,6 +795,8 @@ function render(){
  [...$('fMonth').children].forEach(b=>b.setAttribute('aria-pressed',st.months.has(+b.dataset.m)));
  [...$('fFmt').children].forEach(b=>b.setAttribute('aria-pressed',st.fmt==b.dataset.f));
  [...$('fHl').children].forEach(b=>b.setAttribute('aria-pressed',String(st.hl)==String(b.dataset.hl=='1')));
+ [...$('fFav').children].forEach(b=>b.setAttribute('aria-pressed',String(st.fav)==String(b.dataset.fv=='1')));
+ [...$('fNt').children].forEach(b=>b.setAttribute('aria-pressed',String(st.nt)==String(b.dataset.nt=='1')));
  const base=S.lib.filter(b=>matches(b,{noShelf:1}));
  $('shelves').innerHTML=[...SH_ORDER,'all'].map(s=>`<button class="shelf" data-sh="${s}" aria-pressed="${st.shelf==s}">${s=='all'?'All':esc(SH[s])}<b>${(s=='all'?base:base.filter(b=>b.shelf==s)).length}</b></button>`).join('');
  if(!S.lib.length){
@@ -753,13 +808,14 @@ function render(){
  const fl=S.lib.filter(b=>b.flag);$('flags').hidden=!fl.length;
  if(fl.length){const open=$('flags').open;$('flags').innerHTML=`<summary>${pl(fl.length,'book')} need${fl.length>1?'':'s'} your decision</summary>${fl.map(b=>{const m=b.flag=='checkedition'?findMatch(b,b.id):null;return `<div class="flag"><p><b>${esc(b.title)}</b>${b.authors[0]?' · '+esc(b.authors[0]):''}: ${b.flag=='nomatch'?'no match on Google Books or Open Library, so details and cover are missing. Use Find match, keep it as it is, or remove it.':m?`looks like <b>${esc(m.x.title)}</b> already on your ${esc(SH[m.x.shelf])} shelf, but with a different ISBN. Is it the same book in another edition?`:'check the edition.'}</p>${b.flag=='nomatch'?`<button class="ib" data-act="find" data-e="${esc(b.id)}">Find match</button><button class="ib" data-act="keep" data-e="${esc(b.id)}">Keep</button>`:`${m?`<button class="ib" data-act="merge" data-e="${esc(b.id)}">Same book: merge</button>`:''}<button class="ib" data-act="keep" data-e="${esc(b.id)}">Different book</button>`}<button class="ib" data-act="remove" data-e="${esc(b.id)}">Remove</button></div>`}).join('')}`;$('flags').open=open}
  // filter chips
- const act=[];if(st.year)act.push(['year','Finished in '+st.year]);st.months.forEach(m=>act.push(['m'+m,MONL[m]]));if(st.fmt)act.push(['fmt',FMT[st.fmt]]);if(st.hl)act.push(['hl','Has highlights']);if(st.theme)act.push(['theme','Theme: '+st.theme]);if(st.cat)act.push(['cat',st.cat]);if(st.author)act.push(['author','Author: '+st.author]);if(st.q)act.push(['q','“'+st.q+'”']);
+ const act=[];if(st.year)act.push(['year','Finished in '+st.year]);st.months.forEach(m=>act.push(['m'+m,MONL[m]]));if(st.fmt)act.push(['fmt',FMT[st.fmt]]);if(st.hl)act.push(['hl','Has highlights']);if(st.fav)act.push(['fav','★ Favourites']);if(st.nt)act.push(['nt','With a note']);if(st.theme)act.push(['theme','Theme: '+st.theme]);if(st.cat)act.push(['cat',st.cat]);if(st.author)act.push(['author','Author: '+st.author]);if(st.q)act.push(['q','“'+st.q+'”']);
  $('active').innerHTML=act.map(([k,l])=>`<button class="chip" data-x="${k}">${esc(l)} ✕</button>`).join('');
  $('fCount').textContent=act.length?`(${act.length})`:'';
  const items=sorted(S.lib.filter(b=>matches(b)));
  const total=st.shelf=='all'?S.lib.length:S.lib.filter(b=>b.shelf==st.shelf).length;
  $('shead').innerHTML=`<h3>${st.shelf=='all'?'All books':esc(SH[st.shelf])}</h3><span class="stat">${items.length!=total?`${items.length} of ${pl(total,'book')}`:pl(total,'book')}</span><span class="grow"></span>${st.shelf=='owned'?`<label class="stat" for="sortSel">Sort</label><select id="sortSel"><option value="old">Longest waiting first</option><option value="new">Newest added first</option><option value="title">Title</option><option value="author">Author</option></select>`:''}`;
  if(st.shelf=='owned')$('sortSel').value=pref.sort;
+ if(pref.view=='notes'){renderJournal(items.sort((a,b)=>noteDate(b).localeCompare(noteDate(a))));return}
  if(!items.length){$('out').innerHTML=`<div class="status">${total?'Nothing on this shelf matches those filters.':'Nothing on this shelf yet.'}</div>`;render.more=false;return}
  const shown=items.slice(0,limit),wrapList=a=>pref.view=='tile'?`<div class="grid">${a.map(tile).join('')}</div>`:`<div class="list">${a.map(row).join('')}</div>`;
  if(st.shelf=='read'||st.shelf=='dnf'){
@@ -790,13 +846,14 @@ function openDetail(id,keep){
  $('drawer').innerHTML=`<button class="ib close" id="dclose" aria-label="Close">✕</button>
  <div class="dtop"><div class="post">${cover(b)}</div><div><h2>${esc(b.title)}</h2>${b.subtitle?`<div class="ot">${esc(b.subtitle)}</div>`:'<div style="height:8px"></div>'}<div class="au">${b.authors.map(a=>`<button class="lnk" data-fa="${esc(a)}">${esc(a)}</button>`).join(', ')||'<span class="kvs">Author unknown</span>'}</div><div class="meta" style="margin-top:8px">${meta.map(m=>`<span>${esc(m)}</span>`).join('')}</div><p class="meta" style="margin-top:8px"><span>Added ${niceDate(b.added)}</span></p></div></div>
  <div class="dbody">
+  ${hasNote(b)?`<div class="dsec"><h4>Your note</h4><div class="prose dnote">${md(b.note.text)}</div></div>`:''}
   <div class="dsec"><h4>Shelf</h4><div class="shelfrow">${SH_ORDER.map(s=>`<button class="chip" data-ss="${s}" aria-pressed="${b.shelf==s}">${esc(SH[s])}</button>`).join('')}</div></div>
   <div class="dsec"><h4>Reads</h4>${b.reads.length?`<ul class="reads">${order.map(([r,i])=>`<li><span class="what">${esc(readLine(r))}</span><button class="ib" data-re="${i}">Edit dates</button><button class="ib" data-rd="${i}">Remove</button>${editRead===i?editForm(r,i):''}</li>`).join('')}</ul>`:'<p class="kvs" style="margin:0">Not started. Move it to Currently reading when you start.</p>'}${canReread?`<div style="margin-top:8px"><button class="ib" data-act="reread" data-e="${esc(b.id)}">Start a reread</button></div>`:''}</div>
   <div class="dsec"><h4>Formats you have</h4><div class="fmtrow">${FMT_ORDER.map(f=>`<button class="chip" data-tf="${f}" aria-pressed="${b.formats.includes(f)}">${fi(f)} ${FMT[f]}</button>`).join('')}</div></div>
   <div class="dsec"><h4>Themes</h4><div class="themes">${b.themes.map(t=>`<span class="chip"><button class="lnk" data-fth="${esc(t)}">${esc(t)}</button><button class="lnk" data-rt="${esc(t)}" aria-label="Remove theme ${esc(t)}">✕</button></span>`).join('')}<input id="thIn" list="themeList" placeholder="Add a theme" autocomplete="off"><datalist id="themeList">${[...new Set(S.lib.flatMap(x=>x.themes))].sort().map(t=>`<option value="${esc(t)}">`).join('')}</datalist><button class="ib" id="thAdd" style="height:36px">Add</button></div></div>
   ${b.synopsis?`<div class="dsec"><h4>Synopsis</h4><p class="syn${synOpen||b.synopsis.length<500?'':' clip'}">${esc(b.synopsis)}</p>${!synOpen&&b.synopsis.length>=500?'<button class="more" id="synMore">Read more</button>':''}</div>`:''}
   <div class="dsec"><dl class="kv">${b.categories.length?`<dt>Categories</dt><dd>${b.categories.map(c=>`<button class="lnk" data-fc="${esc(c)}">${esc(c)}</button>`).join(', ')}</dd>`:''}${b.isbns.length?`<dt>ISBN</dt><dd>${esc(b.isbns.join(', '))}</dd>`:''}</dl></div>
-  <div class="dact"><button class="ib" data-act="hl" data-e="${esc(b.id)}" aria-pressed="${!!b.highlights}"><span class="icn" style="margin:0;color:inherit">${ICON_HL}</span> Has highlights</button><button class="ib" data-act="edit" data-e="${esc(b.id)}">Edit book</button><button class="ib" data-act="find" data-e="${esc(b.id)}">Find match</button><button class="ib" data-act="remove" data-e="${esc(b.id)}">Remove</button>${b.googleId?`<a class="ib" href="https://books.google.com/books?id=${enc(b.googleId)}" target="_blank" rel="noopener">Google Books ↗</a>`:''}${b.olWork?`<a class="ib" href="https://openlibrary.org/works/${enc(b.olWork)}" target="_blank" rel="noopener">Open Library ↗</a>`:''}</div>
+  <div class="dact"><button class="ib" data-wr="${esc(b.id)}"><span class="icn" style="margin:0;color:inherit">${ICON_PEN}</span> ${hasNote(b)?'Edit note':'Write note'}</button><button class="ib" data-act="fav" data-e="${esc(b.id)}" aria-pressed="${!!b.favourite}"><span class="icn star" style="margin:0;color:inherit">${ICON_STAR}</span> Favourite</button><button class="ib" data-act="hl" data-e="${esc(b.id)}" aria-pressed="${!!b.highlights}"><span class="icn" style="margin:0;color:inherit">${ICON_HL}</span> Has highlights</button><button class="ib" data-act="edit" data-e="${esc(b.id)}">Edit book</button><button class="ib" data-act="find" data-e="${esc(b.id)}">Find match</button><button class="ib" data-act="remove" data-e="${esc(b.id)}">Remove</button>${b.googleId?`<a class="ib" href="https://books.google.com/books?id=${enc(b.googleId)}" target="_blank" rel="noopener">Google Books ↗</a>`:''}${b.olWork?`<a class="ib" href="https://openlibrary.org/works/${enc(b.olWork)}" target="_blank" rel="noopener">Open Library ↗</a>`:''}</div>
  </div>`;
  $('drawer').classList.add('open');$('dscrim').classList.add('on');if(keep)$('drawer').scrollTop=sc;else $('dclose').focus();
 }
@@ -840,6 +897,7 @@ async function setShelf(id,to){
 /* ---------- Actions ---------- */
 async function act(kind,id){
  const b=find(id);if(!b)return;
+ if(kind=='fav'){put({...copy(b),favourite:!b.favourite});toast(b.favourite?'Removed from favourites':'Added to favourites');return}
  if(kind=='hl'){put({...copy(b),highlights:!b.highlights});toast(b.highlights?'Highlights flag removed':'Marked as having Readwise highlights');return}
  if(kind=='reread'){
   const nb=copy(b);nb.reads.push({start:today(),finish:null,status:'reading',approx:false});nb.shelf='reading';put(nb);toast('Reread started today');return;
@@ -1149,6 +1207,110 @@ async function saveBatch(btn){
  change(ops);BATCH=[];ls.del(K_BATCH);drawBatch();sStat(`Saved: ${pl(added.length,'new book')}${fmts?`, ${pl(fmts,'format')} added to books you had`:''}.`);saveAll();
 }
 
+/* ---------- Notes ---------- */
+const hasNote=x=>!!(x&&x.note&&x.note.text&&x.note.text.trim());
+const words=t=>(t.trim().match(/\S+/g)||[]).length;
+const firstLine=t=>t.trim().split(/\n/)[0].replace(/^>\s*/,'').replace(/[*_]/g,'');
+function inline(h){return h.replace(/\*\*([^*\n]+)\*\*/g,'<strong>$1</strong>').replace(/\*([^*\n]+)\*/g,'<em>$1</em>')}
+function md(t){return t.trim().split(/\n\s*\n/).map(p=>{const L=p.split('\n');if(L.every(l=>/^>\s?/.test(l)))return `<blockquote>${inline(esc(L.map(l=>l.replace(/^>\s?/,'')).join('\n'))).replace(/\n/g,'<br>')}</blockquote>`;return `<p>${inline(esc(p)).replace(/\n/g,'<br>')}</p>`}).join('')}
+// Book notes: grouped and dated by when the note was last edited (books have no single "watched" date).
+const noteDate=x=>((x.note&&(x.note.edited||x.note.created))||'').slice(0,10);
+const noteMeta=x=>{const fd=doneReads(x).map(r=>r.finish).sort().pop();return [x.authors.join(', '),x.published,SH[x.shelf],x.formats.map(f=>FMT[f]).join(', '),fd?`finished ${niceDate(fd)}`:''].filter(Boolean).join(' · ')};
+const J={select:false,picked:new Set()};
+function renderJournal(items){
+ const n=items.length;
+ const bar=`<div class="jtools"><span class="grow">${n} note${n==1?'':'s'}${J.select?` · ${J.picked.size} selected`:''}</span>${J.select?`<button class="ib" id="jAll">Select all</button><button class="ib primary" id="jExport" ${J.picked.size?'':'disabled'}>Export ${J.picked.size} to Word</button><button class="ib" id="jSelect">Cancel</button>`:(n?`<button class="ib" id="jSelect">Select to export</button>`:'')}</div>`;
+ if(!n){$('out').innerHTML=bar+`<div class="empty" style="margin:0 auto"><h3>No notes ${S.lib.some(hasNote)?'match these filters':'yet'}</h3><p class="kvs">Open any book and tap <b>Write note</b>. Your notes collect here as a journal.</p></div>`;render.more=false;return}
+ const shown=items.slice(0,limit);const groups=[];shown.forEach(x=>{const k=noteDate(x).slice(0,7);let g=groups[groups.length-1];if(!g||g.k!=k)groups.push(g={k,a:[]});g.a.push(x)});
+ $('out').innerHTML=bar+groups.map(g=>`<div class="month jm"><h3>${MONL[+g.k.slice(5)-1]} ${g.k.slice(0,4)}</h3></div>`+g.a.map(x=>`<article class="jn${J.picked.has(x.id)?' picked':''}">${J.select?`<label class="sel"><input type="checkbox" data-pick="${esc(x.id)}" ${J.picked.has(x.id)?'checked':''}> Select</label>`:''}<div class="strip" style="${x.cover?`background-image:url('${esc(x.cover)}')`:'background:var(--chip)'}"></div><div class="jbody"><h2>${esc(x.title)}</h2><p class="jmeta">${esc(noteMeta(x))} · ${words(x.note.text)} words</p><div class="prose">${md(x.note.text)}</div><div class="jact"><button class="ib" data-wr="${esc(x.id)}">Edit</button><button class="ib" data-cp="${esc(x.id)}">Copy</button><button class="ib" data-id="${esc(x.id)}">Details</button></div></div></article>`).join('')).join('')+(items.length>limit?`<div class="status">Loading more…</div>`:'');
+ render.more=items.length>limit;
+}
+let W=null,wIdle,wDraft;
+function openWriter(id){
+ const x=find(id);if(!x)return;
+ const saved=hasNote(x)?x.note.text:'';const draft=ls.get(P+'draft-'+id);
+ W={id,saved,created:x.note&&x.note.created||null};
+ $('wTitle').textContent=x.title;$('wMeta').textContent=noteMeta(x);
+ $('wStrip').style.backgroundImage=x.cover?`url('${String(x.cover).replace(/'/g,'%27')}')`:'none';
+ $('wText').value=(draft&&draft.text!=null&&draft.text!==saved)?draft.text:saved;
+ $('wStat').textContent=(draft&&draft.text!==saved)?'Restored unsaved draft':(saved?`Last edited ${new Date(x.note.edited||x.note.created).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})}`:'');
+ $('writer').hidden=false;document.body.style.overflow='hidden';grow();wc();$('wText').focus();
+}
+function grow(){const t=$('wText');t.style.height='auto';t.style.height=Math.max(t.scrollHeight,window.innerHeight*.55)+'px'}
+function wc(){const n=words($('wText').value);$('wCount').textContent=`${n.toLocaleString('en-GB')} word${n==1?'':'s'}`}
+function commitNote(){
+ if(!W)return;const text=$('wText').value.replace(/\s+$/,'');
+ if(text===W.saved.replace(/\s+$/,'')){ls.del(P+'draft-'+W.id);return}
+ const x=find(W.id);if(!x)return;const e=copy(x);const now=new Date().toISOString();
+ if(text.trim()){W.created=W.created||now;e.note={text,created:W.created,edited:now}}else delete e.note;
+ put(e);W.saved=text;ls.del(P+'draft-'+W.id);$('wStat').textContent='Saved';
+}
+function closeWriter(){clearTimeout(wIdle);commitNote();const id=W&&W.id;W=null;$('writer').hidden=true;document.body.style.overflow='';if(openId&&openId==id)openDetail(id);else render()}
+$('wText').addEventListener('input',()=>{grow();wc();$('wStat').textContent='Editing…';clearTimeout(wDraft);wDraft=setTimeout(()=>{if(W)ls.set(P+'draft-'+W.id,{text:$('wText').value,at:Date.now()})},1500);clearTimeout(wIdle);wIdle=setTimeout(commitNote,10000)});
+$('wDone').onclick=closeWriter;
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState=='hidden'&&W){if(W)ls.set(P+'draft-'+W.id,{text:$('wText').value,at:Date.now()});commitNote()}});
+async function copyNote(id){const x=find(id);if(!hasNote(x))return;const txt=`${x.title}\n${noteMeta(x)}\n\n${x.note.text.trim()}\n`;try{await navigator.clipboard.writeText(txt);toast('Note copied')}catch(e){toast("Couldn't copy on this device")}}
+let ZIP_P;
+function loadZip(){return ZIP_P||(ZIP_P=new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';s.onload=()=>res(window.JSZip);s.onerror=()=>{ZIP_P=null;rej(new Error('Could not load the Word exporter'))};document.head.appendChild(s)}))}
+const xe=t=>String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+function wruns(t,base=''){return t.split(/(\*\*[^*\n]+\*\*|\*[^*\n]+\*)/).filter(Boolean).map(seg=>{let rp=base,txt=seg;if(/^\*\*.+\*\*$/.test(seg)){rp+='<w:b/>';txt=seg.slice(2,-2)}else if(/^\*.+\*$/.test(seg)){rp+='<w:i/>';txt=seg.slice(1,-1)}return txt.split('\n').map((line,i)=>`${i?'<w:r><w:br/></w:r>':''}<w:r>${rp?`<w:rPr>${rp}</w:rPr>`:''}<w:t xml:space="preserve">${xe(line)}</w:t></w:r>`).join('')}).join('')}
+const wp=(inner,style)=>`<w:p>${style?`<w:pPr><w:pStyle w:val="${style}"/></w:pPr>`:''}${inner}</w:p>`;
+async function exportWord(ids){
+ if(!ids.length)return;
+ const notes=ids.map(find).filter(hasNote).sort((a,b)=>(a.note.created||'').localeCompare(b.note.created||''));
+ try{
+  const Z=await loadZip();const zip=new Z();
+  const body=[wp(wruns('Read Tracker notes'),'Title'),wp(wruns(`Exported ${niceDate(today())} · ${notes.length} note${notes.length==1?'':'s'}`),'Meta')];
+  notes.forEach(x=>{body.push(wp(wruns(x.title+(x.subtitle?': '+x.subtitle:'')),'Heading1'));body.push(wp(wruns(noteMeta(x)),'Meta'));
+   x.note.text.trim().split(/\n\s*\n/).forEach(p=>{const L=p.split('\n');if(L.every(l=>/^>\s?/.test(l)))body.push(wp(wruns(L.map(l=>l.replace(/^>\s?/,'')).join('\n')),'Quote'));else body.push(wp(wruns(p)))})});
+  const W_NS='xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+  zip.file('[Content_Types].xml','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>');
+  zip.file('_rels/.rels','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+  zip.file('word/_rels/document.xml.rels','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>');
+  zip.file('word/styles.xml',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles ${W_NS}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="Calibri" w:cs="Calibri"/><w:sz w:val="24"/><w:szCs w:val="24"/><w:lang w:val="en-GB"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="160" w:line="300" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style><w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:after="80"/></w:pPr><w:rPr><w:b/><w:sz w:val="40"/><w:szCs w:val="40"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="480" w:after="40"/><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:sz w:val="30"/><w:szCs w:val="30"/></w:rPr></w:style><w:style w:type="paragraph" w:customStyle="1" w:styleId="Meta"><w:name w:val="Meta"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="200"/></w:pPr><w:rPr><w:i/><w:color w:val="6B6873"/><w:sz w:val="20"/><w:szCs w:val="20"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:ind w:left="567"/></w:pPr><w:rPr><w:i/><w:color w:val="555555"/></w:rPr></w:style></w:styles>`);
+  zip.file('word/document.xml',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${W_NS}><w:body>${body.join('')}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>`);
+  const blob=await zip.generateAsync({type:'blob',mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'});
+  const u=URL.createObjectURL(blob);const a=document.createElement('a');a.href=u;a.download=`Read Tracker notes ${today()}.docx`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000);
+  toast(`Exported ${notes.length} note${notes.length==1?'':'s'} to Word`);J.select=false;J.picked.clear();render();
+ }catch(e){toast("Couldn't export: "+e.message)}
+}
+
+
+/* ---------- Author view (spec 6.7) ----------
+   "On your shelves": every book by this author. "Other books by this author": their works on Open Library
+   (Authors API), leaving out books already in the library and repeats of the same work. */
+let AUTH=null;
+const sameAuthor=(a,name)=>fold(a).trim()==fold(name).trim()||(normA([a])==normA([name])&&fold(a).trim()[0]==fold(name).trim()[0]);
+async function openAuthor(name){
+ closeDetail();const mine=S.lib.filter(b=>b.authors.some(a=>sameAuthor(a,name)));
+ AUTH={name,others:[]};$('authTitle').textContent=name;
+ $('authMine').innerHTML=`<h3 style="margin:0 0 8px;font-size:16px">On your shelves <span class="kvs">${pl(mine.length,'book')}</span></h3>${mine.map(b=>`<div class="ares"><div class="post">${cover(b)}</div><div><h4>${esc(b.title)}</h4><p><span class="pill ${b.shelf}">${esc(SH[b.shelf])}</span> ${b.formats.map(f=>FMT[f]).join(', ')}${b.published?' · '+esc(b.published):''}</p></div><button class="ib" data-id="${esc(b.id)}">Open</button></div>`).join('')}<div style="margin-top:10px"><button class="ib" id="authFilter">Show them in the library</button></div>`;
+ $('authOther').innerHTML='<p class="kvs">Looking on Open Library…</p>';$('authbox').classList.add('on');
+ try{
+  let key=null;const one=mine.find(b=>b.authors.length==1&&b.olAuthorKeys&&b.olAuthorKeys.length==1);if(one)key=one.olAuthorKeys[0];
+  if(!key){const r=await olj('/search/authors.json?q='+enc(name)+'&limit=3');const d=(r.docs||[]).find(d=>sameAuthor(d.name||'',name))||(r.docs||[])[0];key=d&&d.key}
+  if(!key){$('authOther').innerHTML='<p class="kvs">Open Library doesn’t know this author.</p>';return}
+  const w=await olj(`/authors/${key.replace(/^\/?authors\//,'')}/works.json?limit=200`);
+  const have=new Set(S.lib.map(b=>normT(b.title))),haveW=new Set(S.lib.map(b=>b.olWork).filter(Boolean)),seen=new Set();
+  const others=(w.entries||[]).filter(e=>{const t=normT(e.title),k=(e.key||'').replace('/works/','');if(!e.title||!t||/\s\/\s|;/.test(e.title)||have.has(t)||haveW.has(k)||seen.has(t))return false; /* leave out combined volumes ("A / B") */seen.add(t);return true})
+   .map(e=>({title:e.title,olWork:(e.key||'').replace('/works/',''),year:(String(e.first_publish_date||'').match(/\d{4}/)||[''])[0],cover:e.covers&&e.covers[0]>0?`${OLC}/b/id/${e.covers[0]}-M.jpg`:''}))
+   .sort((a,b)=>(!!b.year-!!a.year)||(b.year||'').localeCompare(a.year||'')||(!!b.cover-!!a.cover)).slice(0,60);
+  AUTH.others=others;
+  $('authOther').innerHTML=others.length?others.map((o,i)=>`<div class="ares"><div class="post">${o.cover?`<img loading="lazy" src="${esc(o.cover)}" alt="">`:cover({title:o.title,authors:[name]})}</div><div><h4>${esc(o.title)}</h4><p>${esc(o.year)}</p></div><button class="ib" data-aw="${i}">Add to Want to read</button></div>`).join(''):'<p class="kvs">No other books found.</p>';
+ }catch(e){$('authOther').innerHTML=`<p class="err">Couldn't reach Open Library: ${esc(e.message)}</p>`}
+}
+async function addWant(i,btn){
+ const o=AUTH&&AUTH.others[i];if(!o)return;btn.disabled=true;btn.textContent='Adding…';
+ try{
+  let b;try{b=await lookup({title:o.title,authors:[AUTH.name]})}catch(e){b={flag:'nomatch'}} // Google unavailable: use Open Library's details
+  if(b.flag=='nomatch'){b=blank({title:o.title,authors:[AUTH.name],olWork:o.olWork,published:o.year,cover:o.cover});b.id=makeId(b)}
+  Object.assign(b,{shelf:'want',formats:[],reads:[],source:'search',added:today()});
+  const m=findMatch(b);if(m&&m.sure){btn.textContent='Already here';toast(`Already on your ${SH[m.x.shelf]} shelf`);return}
+  if(m)b.flag='checkedition';if(S.lib.some(x=>x.id==b.id))b.id+='_'+Date.now().toString(36);
+  put(b);btn.textContent='✓ Added';toast('Added to Want to read: '+b.title);
+ }catch(e){btn.disabled=false;btn.textContent='Add to Want to read';toast("Couldn't add it: "+e.message)}
+}
+
 /* ---------- Edit book (backlog item agreed by Ola, 13 Dec 2026) ----------
    Edits the details and the cover. A picked image is shrunk to a small JPEG (max 400×600) and kept with the
    book as a data URL, because pages can't show images from the private repo without signing in. A pasted link
@@ -1197,14 +1359,14 @@ function boot(){
 }
 /* ---------- Self-update (as Screen Log v3.3) ----------
    Bump BUILD here AND in version.json on every deploy, in the same commit. */
-const BUILD='2026-12-13.9';
+const BUILD='2026-12-13.10';
 async function checkUpdate(){
  if(window.RT_TEST)return;
  try{
   const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)return;
   const v=(await r.json()).build;if(!v||v==BUILD)return;
   if(sessionStorage.getItem(P+'upd')==v)return; // tried this build once this session: don't loop
-  if(document.querySelector('.modal.on')||$('drawer').classList.contains('open')||($('vid')&&!$('vid').hidden)||SC||BATCH.length)return; // never interrupt an open panel
+  if(!$('writer').hidden||document.querySelector('.modal.on')||$('drawer').classList.contains('open')||($('vid')&&!$('vid').hidden)||SC||BATCH.length)return; // never interrupt an open panel
   sessionStorage.setItem(P+'upd',v);
   try{saveCache()}catch(e){}
   location.replace(location.pathname+'?v='+enc(v));
@@ -1256,8 +1418,8 @@ $('sIsbnGo').onclick=()=>{const v=toIsbn13($('sIsbn').value);if(!v){sStat('That 
 $('sTitleGo').onclick=async()=>{const q=$('sTitle').value.trim();if(q.length<2)return;$('sRes').innerHTML='<p class="kvs">Searching…</p>';try{const r=await gb(`/volumes?q=${enc(q)}&maxResults=10&printType=books`);ARES=(r.items||[]).map(v=>blank(fromVol(v))).filter(b=>b.title)}catch(e){ARES=await olSearchList(q,null).catch(()=>[])}$('sRes').innerHTML=ARES.map((b,i)=>`<div class="res"><div class="post">${b.cover?`<img src="${esc(b.cover)}" alt="" referrerpolicy="no-referrer">`:''}</div><div><h4>${esc(b.title)}</h4><p>${esc(b.authors.join(', '))}${b.published?' · '+esc(b.published):''}</p></div><button class="ib" data-sr="${i}">Choose</button></div>`).join('')||'<p class="kvs">No results.</p>'};$('goSync').onclick=()=>{$('setbox').classList.remove('on');syncDown()};
 
 /* ---------- Wiring ---------- */
-function setView(v){pref.view=v;ls.set(K_PREF,pref);$('vTile').setAttribute('aria-pressed',v=='tile');$('vList').setAttribute('aria-pressed',v=='list');limit=150;render()}
-$('vTile').onclick=()=>setView('tile');$('vList').onclick=()=>setView('list');
+function setView(v){if(v=='notes'&&pref.view!='notes')st.shelf='all';pref.view=v;ls.set(K_PREF,pref);$('vTile').setAttribute('aria-pressed',v=='tile');$('vList').setAttribute('aria-pressed',v=='list');$('vNotes').setAttribute('aria-pressed',v=='notes');J.select=false;J.picked.clear();limit=150;render()}
+$('vTile').onclick=()=>setView('tile');$('vList').onclick=()=>setView('list');$('vNotes').onclick=()=>setView('notes');
 const toggleTheme=()=>{const r=document.documentElement;const dark=r.dataset.theme=='dark'||(!r.dataset.theme&&matchMedia('(prefers-color-scheme: dark)').matches);r.dataset.theme=dark?'light':'dark';pref.theme=r.dataset.theme;ls.set(K_PREF,pref)};
 $('theme').onclick=toggleTheme;$('theme2').onclick=toggleTheme;
 $('openS').onclick=openSettings;$('openS2').onclick=openSettings;
@@ -1269,24 +1431,33 @@ $('fTheme').onchange=e=>{st.theme=e.target.value;limit=150;render()};
 $('fCat').onchange=e=>{st.cat=e.target.value;limit=150;render()};
 $('fAuthor').oninput=e=>{st.author=e.target.value.trim();limit=150;render()};
 let qt;$('q').oninput=e=>{clearTimeout(qt);qt=setTimeout(()=>{st.q=e.target.value.trim();limit=150;render()},150)};
-function clearAll(){Object.assign(st,{year:'',months:new Set(),fmt:'',theme:'',cat:'',author:'',hl:false,q:''});['fTheme','fCat','fAuthor','q'].forEach(i=>$(i).value='');limit=150}
+function clearAll(){Object.assign(st,{year:'',months:new Set(),fmt:'',theme:'',cat:'',author:'',hl:false,fav:false,nt:false,q:''});['fTheme','fCat','fAuthor','q'].forEach(i=>$(i).value='');limit=150}
 $('clearF').onclick=()=>{clearAll();render()};
 // A tap on an author, theme or category in the detail panel shows every matching book on every shelf.
 function wholeLibrary(){clearAll();st.shelf='all';closeDetail()}
-document.addEventListener('change',e=>{if(e.target.id=='sortSel'){pref.sort=e.target.value;ls.set(K_PREF,pref);render()}});
+document.addEventListener('change',e=>{const c=e.target.closest('[data-pick]');if(c){c.checked?J.picked.add(c.dataset.pick):J.picked.delete(c.dataset.pick);c.closest('.jn').classList.toggle('picked',c.checked);const n=J.picked.size;$('jExport').textContent=`Export ${n} to Word`;$('jExport').disabled=!n;return}if(e.target.id=='sortSel'){pref.sort=e.target.value;ls.set(K_PREF,pref);render()}});
 document.addEventListener('keydown',e=>{if(e.key=='Enter'&&e.target.id=='thIn'){e.preventDefault();addTheme()}});
 document.addEventListener('click',async e=>{
  const t=e.target.closest('button,a,summary');if(!t)return;const d=t.dataset;
  if(d.close){$(d.close).classList.remove('on');return}
- if(d.id){openDetail(d.id);return}
+ if(d.id){$('authbox').classList.remove('on');openDetail(d.id);return}
  if(d.sh){st.shelf=d.sh;limit=150;render();window.scrollTo({top:0});return}
  if(d.y){st.year=d.y=='*'?'':d.y;limit=150;render();return}
  if(d.m!=null){const m=+d.m;st.months.has(m)?st.months.delete(m):st.months.add(m);limit=150;render();return}
  if(d.bm!=null){const m=+d.bm,Y=$('summary').dataset.y;if(st.shelf=='read'&&st.year==Y&&st.months.has(m))st.months.delete(m);else{if(st.year!=Y||st.shelf!='read')st.months.clear();st.year=Y;st.shelf='read';st.months.add(m)}limit=150;render();return}
  if(d.f!=null){st.fmt=d.f;limit=150;render();return}
  if(d.hl!=null){st.hl=d.hl=='1';limit=150;render();return}
- if(d.x){const k=d.x;if(/^m\d+$/.test(k))st.months.delete(+k.slice(1));else if(k=='hl')st.hl=false;else{st[k]='';const el={theme:'fTheme',cat:'fCat',author:'fAuthor',q:'q'}[k];if(el)$(el).value=''}limit=150;render();return}
- if(d.fa!=null){wholeLibrary();st.author=d.fa;$('fAuthor').value=d.fa;render();toast('Every book by '+d.fa);return}
+ if(d.x){const k=d.x;if(/^m\d+$/.test(k))st.months.delete(+k.slice(1));else if(k=='hl')st.hl=false;else if(k=='fav')st.fav=false;else if(k=='nt')st.nt=false;else{st[k]='';const el={theme:'fTheme',cat:'fCat',author:'fAuthor',q:'q'}[k];if(el)$(el).value=''}limit=150;render();return}
+ if(d.fa!=null){openAuthor(d.fa);return}
+ if(t.id=='authFilter'){const n=AUTH.name;$('authbox').classList.remove('on');wholeLibrary();st.author=n;$('fAuthor').value=n;render();return}
+ if(d.aw!=null){addWant(+d.aw,t);return}
+ if(d.fv!=null){st.fav=d.fv=='1';limit=150;render();return}
+ if(d.nt!=null){st.nt=d.nt=='1';limit=150;render();return}
+ if(d.wr){openWriter(d.wr);return}
+ if(d.cp){copyNote(d.cp);return}
+ if(t.id=='jSelect'){J.select=!J.select;J.picked.clear();render();return}
+ if(t.id=='jAll'){const vis=[...document.querySelectorAll('[data-pick]')].map(c=>c.dataset.pick);const all=vis.every(i=>J.picked.has(i));vis.forEach(i=>all?J.picked.delete(i):J.picked.add(i));render();return}
+ if(t.id=='jExport'){exportWord([...J.picked]);return}
  if(d.fth!=null){wholeLibrary();st.theme=d.fth;$('fTheme').value=d.fth;render();return}
  if(d.fc!=null){wholeLibrary();st.cat=d.fc;$('fCat').value=d.fc;render();return}
  if(d.ss){setShelf(openId,d.ss);return}
@@ -1316,7 +1487,7 @@ document.addEventListener('click',async e=>{
  if(t.id=='dclose'){closeDetail();return}
 });
 document.querySelectorAll('.modal').forEach(m=>m.addEventListener('click',e=>{if(e.target===m&&!['confirmbox','fmtbox','importbox','editbox'].includes(m.id))m.classList.remove('on')}));
-document.addEventListener('keydown',e=>{if(e.key!='Escape')return;if($('confirmbox').classList.contains('on'))return $('cNo').click();if($('fmtbox').classList.contains('on'))return $('fmtNo').click();const m=[...document.querySelectorAll('.modal.on')].pop();if(m)return m.classList.remove('on');if(openId)return closeDetail();closeF()});
+document.addEventListener('keydown',e=>{if(e.key!='Escape')return;if(!$('writer').hidden)return closeWriter();if($('confirmbox').classList.contains('on'))return $('cNo').click();if($('fmtbox').classList.contains('on'))return $('fmtNo').click();const m=[...document.querySelectorAll('.modal.on')].pop();if(m)return m.classList.remove('on');if(openId)return closeDetail();closeF()});
 window.addEventListener('pagehide',()=>{if(hasPending())saveAll()});
 boot();
 }
