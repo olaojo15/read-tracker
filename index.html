@@ -414,12 +414,16 @@ const normT=s=>{const f=fold(s);let h=f.split(/[:(]/)[0];if(!h.replace(/[^a-z0-9
 const NUMW={one:'1',two:'2',three:'3',four:'4',five:'5',six:'6',seven:'7',eight:'8',nine:'9',ten:'10'};
 const STOPW=new Set(['the','a','an','of','and','to','in','on','for','with','vol','volume','book','edition','illustrated','collection','complete','works','novel']);
 const tWords=s=>fold(s).replace(/&/g,' and ').replace(/[^a-z0-9 ]+/g,' ').split(/\s+/).map(w=>NUMW[w]||w).filter(w=>w&&!STOPW.has(w));
-function sameTitle(a,b){
+// A longer title only counts when its extra words are the author's name ("Collected Poetry of Nikki Giovanni"),
+// so "The Art of Noticing" and "The Art of Noticing for Writers" stay different books.
+function sameTitle(a,b,authors){
  const x=normT(a),y=normT(b);if(!x||!y)return false;if(x==y)return true;
- const [sh,lo]=x.length<y.length?[x,y]:[y,x];if(sh.length>=6&&lo.startsWith(sh))return true;
  const A=new Set(tWords(a)),B=new Set(tWords(b));if(!A.size||!B.size)return false;
- const both=[...A].filter(w=>B.has(w)).length,small=Math.min(A.size,B.size);
- return (small>=2&&both/small>=.8)||both/new Set([...A,...B]).size>=.6;
+ const both=[...A].filter(w=>B.has(w)).length,all=new Set([...A,...B]).size;
+ if(both/all>=.75)return true;
+ const [sm,lg]=A.size<=B.size?[A,B]:[B,A];if(sm.size<2||[...sm].some(w=>!lg.has(w)))return false;
+ const names=new Set(tWords((authors||[]).join(' ')));
+ return [...lg].filter(w=>!sm.has(w)).every(w=>names.has(w));
 }
 // Author names as searchable names: no "ed.", "(ed.)", "various authors" and the like.
 const cleanAuthors=a=>(a||[]).map(x=>String(x).replace(/\((?:ed|eds|editor|editors)\.?\)/ig,'').replace(/^(?:ed|eds)\.\s*/i,'').replace(/\s+and staff$/i,'').trim()).filter(x=>x&&!/^(various( authors)?|anonymous|unknown|staff)$/i.test(x));
@@ -442,7 +446,7 @@ async function olFind(b){
  const F='&fields=key,title,author_name,author_key,first_publish_year,cover_i&limit=5';
  try{
   for(const isbn of (b.isbns||[]).slice(0,2)){const r=await olj('/search.json?isbn='+isbn+F);if(r.docs&&r.docs[0])return r.docs[0]}
-  if(b.title){const au=cleanAuthors(b.authors)[0];const r=await olj('/search.json?title='+enc(b.title.split(/[:(]/)[0].trim()||b.title)+(au?'&author='+enc(au):'')+F);return (r.docs||[]).find(d=>sameTitle(d.title,b.title)&&authorOk(d.author_name,b.authors))||null}
+  if(b.title){const au=cleanAuthors(b.authors)[0];const r=await olj('/search.json?title='+enc(b.title.split(/[:(]/)[0].trim()||b.title)+(au?'&author='+enc(au):'')+F);return (r.docs||[]).find(d=>sameTitle(d.title,b.title,b.authors)&&authorOk(d.author_name,b.authors))||null}
  }catch(e){}
  return null;
 }
@@ -467,7 +471,7 @@ async function lookup(seed){
  else if(seed.isbn){const r=await gb(`/volumes?q=isbn:${seed.isbn}&maxResults=1`);v=(r.items||[])[0]||null}
  if(!v&&seed.title){
   const au=cleanAuthors(seed.authors)[0],t0=seed.title.replace(/\s*\((?:illustrated|unabridged|annotated)[^)]*\)/ig,'');
-  const ok=x=>{const i=x.volumeInfo||{};return (sameTitle(i.title,t0)||sameTitle([i.title,i.subtitle].filter(Boolean).join(': '),t0))&&authorOk(i.authors,seed.authors)};
+  const ok=x=>{const i=x.volumeInfo||{};return (sameTitle(i.title,t0,seed.authors)||sameTitle([i.title,i.subtitle].filter(Boolean).join(': '),t0,seed.authors))&&authorOk(i.authors,seed.authors)};
   for(const q of ['intitle:'+t0+(au?' inauthor:'+au:''),t0+(au?' '+au:'')]){const r=await gb(`/volumes?q=${enc(q)}&maxResults=10&printType=books`);v=(r.items||[]).find(ok)||null;if(v)break}
  }
  const b=blank(v?fromVol(v):{title:seed.title||'',authors:seed.authors||[]});
@@ -971,7 +975,7 @@ function boot(){
 }
 /* ---------- Self-update (as Screen Log v3.3) ----------
    Bump BUILD here AND in version.json on every deploy, in the same commit. */
-const BUILD='2026-12-13.3';
+const BUILD='2026-12-13.4';
 async function checkUpdate(){
  if(window.RT_TEST)return;
  try{
