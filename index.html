@@ -472,7 +472,9 @@ async function lookup(seed){
  if(!v&&seed.title){
   const au=cleanAuthors(seed.authors)[0],t0=seed.title.replace(/\s*\((?:illustrated|unabridged|annotated)[^)]*\)/ig,'');
   const ok=x=>{const i=x.volumeInfo||{};return (sameTitle(i.title,t0,seed.authors)||sameTitle([i.title,i.subtitle].filter(Boolean).join(': '),t0,seed.authors))&&authorOk(i.authors,seed.authors)};
-  for(const q of ['intitle:'+t0+(au?' inauthor:'+au:''),t0+(au?' '+au:'')]){const r=await gb(`/volumes?q=${enc(q)}&maxResults=10&printType=books`);v=(r.items||[]).find(ok)||null;if(v)break}
+  // Prefer an English-language edition; use another language only when no English edition matches (Ola, 13 Dec 2026).
+  let other=null;for(const q of ['intitle:'+t0+(au?' inauthor:'+au:''),t0+(au?' '+au:'')]){const c=(r=>(r.items||[]).filter(ok))(await gb(`/volumes?q=${enc(q)}&maxResults=10&printType=books`));v=c.find(x=>((x.volumeInfo||{}).language||'').startsWith('en'))||null;other=other||c[0]||null;if(v)break}
+  if(!v)v=other;
  }
  const b=blank(v?fromVol(v):{title:seed.title||'',authors:seed.authors||[]});
  if(seed.isbn&&!b.isbns.includes(seed.isbn))b.isbns.unshift(seed.isbn);
@@ -975,7 +977,7 @@ function boot(){
 }
 /* ---------- Self-update (as Screen Log v3.3) ----------
    Bump BUILD here AND in version.json on every deploy, in the same commit. */
-const BUILD='2026-12-13.4';
+const BUILD='2026-12-13.5';
 async function checkUpdate(){
  if(window.RT_TEST)return;
  try{
