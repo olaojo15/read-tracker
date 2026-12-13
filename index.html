@@ -235,6 +235,8 @@ aside{position:sticky;top:76px;align-self:start;max-height:calc(100vh - 90px);ov
 .cam video{width:100%;height:100%;object-fit:cover;display:block}
 .cam .aim{position:absolute;left:12%;right:12%;top:38%;bottom:38%;border:2px solid rgba(255,255,255,.85);border-radius:8px;box-shadow:0 0 0 999px rgba(0,0,0,.25)}
 .cam .idle{color:#fff;text-align:center;padding:20px;font-size:14px;opacity:.85}
+.sbtns #scanPhoto{flex:1 1 100%}
+#photoHint{margin:8px 0 0}
 .sline{font-size:13px;color:var(--mute);margin:8px 0 12px;min-height:18px}
 .sbtns{display:flex;gap:8px;flex-wrap:wrap}
 .sbtns .ib{flex:1}
@@ -255,7 +257,9 @@ details.more2 summary{cursor:pointer;font-weight:600;font-size:14px;margin:16px 
  <div class="shd"><h1 class="brand"><span class="wm">Read<span>·</span>Tracker</span><i class="dot" id="dot2" title="Saved"></i></h1><span class="grow"></span><a href="#" id="toFull">Full app ›</a></div>
  <div class="cam" id="cam"><div class="idle" id="camIdle">Point the camera at the barcode on the back of a book.<br>Only book barcodes (starting 978 or 979) are read.</div><video id="vid" playsinline muted hidden></video><div class="aim" id="aim" hidden></div></div>
  <p class="sline" id="sStat" role="status"></p>
- <div class="sbtns"><button class="ib primary" id="scanGo">Start scanning</button><button class="ib" id="scanStop" hidden>Stop camera</button></div>
+ <div class="sbtns"><button class="ib primary" id="scanGo">Start scanning</button><button class="ib" id="scanStop" hidden>Stop camera</button><button class="ib" id="scanPhoto">Photo of barcode</button></div>
+ <input type="file" id="sPhoto" accept="image/*" capture="environment" hidden>
+ <p class="hint" id="photoHint">If live scanning won’t read a barcode, use <b>Photo of barcode</b>: the iPhone camera focuses properly, and the app reads the barcode from the photo.</p>
  <div id="scard"></div>
  <details class="more2" id="sManual"><summary>No barcode? Type the ISBN or search by title</summary>
   <div class="sman"><input id="sIsbn" inputmode="numeric" placeholder="ISBN, e.g. 9780571249350" autocomplete="off"><button class="ib" id="sIsbnGo">Look up</button></div>
@@ -1001,31 +1005,72 @@ function previewFlags(rows){
    The batch is kept on the phone (P+'scan-batch') until Save batch adds it through the normal sync. */
 const K_BATCH=P+'scan-batch';
 const isPhone=()=>matchMedia('(max-width:600px)').matches;
-let BATCH=ls.get(K_BATCH)||[],SC=null,zReader=null,lastCode='',lastAt=0,looking=false;
+let BATCH=ls.get(K_BATCH)||[],SC=null,lastCode='',lastAt=0,looking=false;
 function eanOk(c){if(!/^97[89]\d{10}$/.test(c))return false;let t=0;for(let i=0;i<12;i++)t+=(+c[i])*(i%2?3:1);return (10-t%10)%10==+c[12]}
 let ZX_P;
 function loadZxing(){return ZX_P||(ZX_P=new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js';s.onload=()=>window.ZXing?res(window.ZXing):rej(new Error('Scanner did not load'));s.onerror=()=>{ZX_P=null;rej(new Error('Could not load the barcode scanner. Check your connection.'))};document.head.appendChild(s)}))}
 function showScan(){show('scan');$('dot2').className=$('dot').className;drawBatch();drawCard()}
 function sStat(t){$('sStat').textContent=t||''}
+/* Camera loop (v2, after Ola's first iPhone test): we read the frames ourselves instead of handing ZXing the
+   whole picture. Each try decodes either a band across the middle (where the on-screen frame is), enlarged,
+   or the full frame, alternating the HybridBinarizer and the GlobalHistogramBinarizer, about 4 times a second.
+   Continuous autofocus and a high resolution are requested where the camera allows. */
+let camStream=null,camLoop=null,camTries=0,camStart=0,zMulti=null;
+function decodeFrame(Z,src,full,alt){
+ const W=src.videoWidth||src.width,H=src.videoHeight||src.height;if(!W||!H)return null;
+ const sy=full?0:Math.round(H*.3),sh=full?H:Math.round(H*.4);
+ const scale=Math.min(1.6,1400/W);const cv=decodeFrame.cv||(decodeFrame.cv=document.createElement('canvas'));
+ cv.width=Math.round(W*scale);cv.height=Math.round(sh*scale);const cx=cv.getContext('2d',{willReadFrequently:true});
+ cx.drawImage(src,0,sy,W,sh,0,0,cv.width,cv.height);
+ const lum=new Z.HTMLCanvasElementLuminanceSource(cv);
+ const bmp=new Z.BinaryBitmap(alt?new Z.GlobalHistogramBinarizer(lum):new Z.HybridBinarizer(lum));
+ try{return zMulti.decodeWithState(bmp).getText()}catch(e){return null}
+}
 async function startCam(){
  sStat('Starting the camera…');
  try{
   const Z=await loadZxing();
-  const hints=new Map();hints.set(Z.DecodeHintType.POSSIBLE_FORMATS,[Z.BarcodeFormat.EAN_13]);hints.set(Z.DecodeHintType.TRY_HARDER,true);
-  zReader=zReader||new Z.BrowserMultiFormatReader(hints,300);
-  $('camIdle').hidden=true;$('vid').hidden=false;$('aim').hidden=false;$('scanGo').hidden=true;$('scanStop').hidden=false;
-  await zReader.decodeFromConstraints({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}}},$('vid'),(r)=>{if(r)onCode(r.getText())});
-  sStat('Hold the barcode inside the frame.');
- }catch(e){stopCam();sStat(/NotAllowed|Permission/i.test(e.name+e.message)?'Camera access was refused. Allow the camera for this site in Settings → Safari (or the browser), then try again.':e.message)}
+  if(!zMulti){zMulti=new Z.MultiFormatReader();zMulti.setHints(new Map([[Z.DecodeHintType.POSSIBLE_FORMATS,[Z.BarcodeFormat.EAN_13]],[Z.DecodeHintType.TRY_HARDER,true]]))}
+  camStream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}});
+  const v=$('vid');v.setAttribute('playsinline','');v.muted=true;v.srcObject=camStream;await v.play();
+  const track=camStream.getVideoTracks()[0];
+  try{const cap=track.getCapabilities?track.getCapabilities():{};if(cap.focusMode&&cap.focusMode.includes('continuous'))await track.applyConstraints({advanced:[{focusMode:'continuous'}]})}catch(e){}
+  $('camIdle').hidden=true;v.hidden=false;$('aim').hidden=false;$('scanGo').hidden=true;$('scanStop').hidden=false;
+  camTries=0;camStart=Date.now();sStat('Hold the barcode inside the frame, about a hand’s width away.');
+  clearInterval(camLoop);
+  camLoop=setInterval(()=>{
+   if(v.readyState<2||SC||looking)return;camTries++;
+   const code=decodeFrame(Z,v,camTries%3==0,camTries%2==1);
+   if(code){onCode(code);return}
+   if(Date.now()-camStart>15000&&!sStat.tipped){sStat.tipped=true;sStat('Not reading? Fill the frame with the barcode, hold steady, avoid glare, or type the ISBN below.')}
+  },250);
+ }catch(e){stopCam();sStat(/NotAllowed|Permission/i.test((e.name||'')+(e.message||''))?'Camera access was refused. Allow the camera for this site (iPhone Settings → Safari → Camera), then try again.':(e.message||String(e)))}
 }
-function stopCam(){try{zReader&&zReader.reset()}catch(e){}$('vid').hidden=true;$('aim').hidden=true;$('camIdle').hidden=false;$('scanGo').hidden=false;$('scanStop').hidden=true}
+/* Photo of barcode: decode a still photo from the iPhone camera (sharper than live video). Tries the full photo
+   and the middle band, upright and turned 90°, with both binarizers. */
+async function decodePhoto(file){
+ if(SC||looking){sStat('Add or skip the book on screen first.');return}
+ sStat('Reading the barcode in the photo…');
+ try{
+  const Z=await loadZxing();
+  if(!zMulti){zMulti=new Z.MultiFormatReader();zMulti.setHints(new Map([[Z.DecodeHintType.POSSIBLE_FORMATS,[Z.BarcodeFormat.EAN_13]],[Z.DecodeHintType.TRY_HARDER,true]]))}
+  const img=await new Promise((res,rej)=>{const u=URL.createObjectURL(file),im=new Image();im.onload=()=>{URL.revokeObjectURL(u);res(im)};im.onerror=()=>{URL.revokeObjectURL(u);rej(new Error("Couldn't open that photo"))};im.src=u});
+  const big=Math.max(img.naturalWidth,img.naturalHeight),k=Math.min(1,2200/big);
+  const mk=(rot)=>{const c=document.createElement('canvas'),w=Math.round(img.naturalWidth*k),h=Math.round(img.naturalHeight*k);c.width=rot?h:w;c.height=rot?w:h;const x=c.getContext('2d',{willReadFrequently:true});if(rot){x.translate(h,0);x.rotate(Math.PI/2)}x.drawImage(img,0,0,w,h);return c};
+  let code=null;
+  for(const rot of [false,true]){const c=mk(rot);for(const full of [true,false])for(const alt of [false,true]){if(!code)code=decodeFrame(Z,c,full,alt)}if(code)break}
+  if(code&&eanOk(code.replace(/\D/g,''))){lastCode='';onCode(code)}
+  else sStat(code?'That barcode isn’t a book ISBN (it should start 978 or 979).':'No barcode found in the photo. Fill the photo with the barcode, keep it sharp and avoid glare, then try again, or type the ISBN below.');
+ }catch(e){sStat(e.message||String(e))}
+}
+function stopCam(){clearInterval(camLoop);camLoop=null;try{camStream&&camStream.getTracks().forEach(t=>t.stop())}catch(e){}camStream=null;const v=$('vid');if(v){v.srcObject=null;v.hidden=true}$('aim').hidden=true;$('camIdle').hidden=false;$('scanGo').hidden=false;$('scanStop').hidden=true;sStat.tipped=false}
 async function onCode(code){
  code=String(code||'').replace(/\D/g,'');const now=Date.now();
  if(!eanOk(code))return; // ignores price barcodes and anything that isn't a book ISBN
  if(code==lastCode&&now-lastAt<4000)return;lastCode=code;lastAt=now;
  if(SC||looking)return; // finish the book on screen first
  if(BATCH.some(x=>x.b.isbns.includes(code))){sStat('Already in this batch.');return}
- try{navigator.vibrate&&navigator.vibrate(60)}catch(e){}
+ try{navigator.vibrate&&navigator.vibrate(60)}catch(e){}sStat.tipped=false;camStart=Date.now();
  await lookIsbn(code);
 }
 async function lookIsbn(isbn){
@@ -1097,7 +1142,7 @@ function boot(){
 }
 /* ---------- Self-update (as Screen Log v3.3) ----------
    Bump BUILD here AND in version.json on every deploy, in the same commit. */
-const BUILD='2026-12-13.6';
+const BUILD='2026-12-13.8';
 async function checkUpdate(){
  if(window.RT_TEST)return;
  try{
@@ -1143,7 +1188,7 @@ $('setForm').onsubmit=async e=>{
 $('lockNow').onclick=()=>{try{sessionStorage.removeItem(K_UNLOCK)}catch(e){}cfg.remember=false;ls.set(K_CFG,cfg);$('setbox').classList.remove('on');show('lock')};
 $('forget').onclick=async()=>{if(hasPending()&&!await ask('Unsaved changes','Some changes have not reached GitHub yet and will be lost. Forget this device anyway?','Forget'))return;if(!hasPending()&&!await ask('Forget this device?','This clears your passcode, token, Google Books key and cached copy from this browser. Your data on GitHub is untouched.','Forget'))return;[K_CFG,K_CACHE].forEach(ls.del);try{sessionStorage.clear()}catch(e){}location.reload()};
 $('goImport').onclick=openImport;
-$('scanGo').onclick=startCam;$('scanStop').onclick=()=>{stopCam();sStat('')};
+$('scanGo').onclick=startCam;$('scanPhoto').onclick=()=>{stopCam();$('sPhoto').value='';$('sPhoto').click()};$('sPhoto').onchange=e=>{const f=e.target.files[0];if(f)decodePhoto(f)};$('scanStop').onclick=()=>{stopCam();sStat('')};
 $('toFull').onclick=e=>{e.preventDefault();stopCam();ss.set(P+'full','1');show('app');render()};
 $('toScan').onclick=()=>{closeF();try{sessionStorage.removeItem(P+'full')}catch(e){}showScan()};
 $('sIsbnGo').onclick=()=>{const v=toIsbn13($('sIsbn').value);if(!v){sStat('That doesn\'t look like an ISBN (10 or 13 digits).');return}if(SC){sStat('Add or skip the book on screen first.');return}lookIsbn(v)};
