@@ -372,6 +372,33 @@ details.more2 summary{cursor:pointer;font-weight:600;font-size:14px;margin:16px 
 .ares{display:grid;grid-template-columns:48px minmax(0,1fr) auto;gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
 .ares .post{border-radius:2px 4px 4px 2px;box-shadow:none}.ares h4{margin:0;font-size:15px}.ares p{margin:0;font-size:12px;color:var(--mute)}
 .ares .ib{height:36px;font-size:13px}
+.big{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:18px 14px;margin:6px 0 22px}
+.big div,.big .figb{border-top:2px solid var(--ink);padding-top:8px}
+.figb{background:none;border:0;border-top:2px solid #f5c518 !important;text-align:left;color:var(--ink);cursor:pointer;font:inherit;padding:8px 0 0}
+.figb:disabled{cursor:default}.figb span{color:var(--mute)}
+.big b{display:block;font:800 clamp(30px,5vw,42px)/1.05 Archivo}
+.big span{font-size:13px;color:var(--mute)}
+.ranks{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:22px 30px}
+.ranks h3{font-size:15px;margin:0 0 8px}
+.rk{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:center;margin-bottom:9px}
+.rk button{background:none;border:0;padding:0;text-align:left;cursor:pointer;font-size:14px;color:var(--ink)}
+.rk em{font-style:normal;font-size:13px;color:var(--mute)}
+.rk i{grid-column:1/-1;height:4px;border-radius:2px;background:var(--chip);display:block;overflow:hidden}
+.rk i u{display:block;height:100%;background:var(--acc)}
+.decs{grid-column:1/-1}
+.rk0{font-size:14px;color:var(--mute)}
+.decs .hint{margin:4px 0 0}
+.big .figb{border-top:2px solid var(--ink)!important}
+.nsec{border-top:1px solid var(--line);padding-top:16px;margin-top:18px}
+.nsec>h3{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute);margin:0 0 12px;font-family:Inter}
+.nyears{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 16px}
+.nbars{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:4px;align-items:end;height:70px}
+.nbars button{border:0;background:var(--acc);border-radius:3px 3px 0 0;cursor:pointer;padding:0;min-height:3px}
+.nbars button:disabled{background:var(--chip);cursor:default}
+.nlab{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:4px;font-size:11px;color:var(--mute);text-align:center;margin-top:4px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4px 14px;align-items:center;font-size:14px}
+.two .h{font-size:12px;color:var(--mute)}.two button{background:none;border:0;padding:0;cursor:pointer;color:var(--ink);text-align:left;font:inherit}
+.two .n{text-align:right;font-variant-numeric:tabular-nums}.two .n button{text-align:right;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px}
 .toast{position:fixed;bottom:calc(20px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 8px 8px 16px;border-radius:22px;z-index:90;font-size:14px;display:none;align-items:center;gap:10px;max-width:92vw}
 .toast button{background:none;border:1px solid color-mix(in srgb,var(--bg) 40%,transparent);color:var(--bg);border-radius:16px;padding:4px 12px;cursor:pointer;font-weight:600}
 .toast.on{display:flex}
@@ -472,6 +499,12 @@ details.more2 summary{cursor:pointer;font-weight:600;font-size:14px;margin:16px 
  <div class="wcol"><h1 id="wTitle"></h1><p class="jmeta" id="wMeta"></p>
   <textarea id="wText" placeholder="Write about it…" aria-label="Note"></textarea>
   <p class="hint">Blank line for a new paragraph · *italics* · **bold** · start a line with &gt; for a quote</p>
+ </div>
+</div>
+<div class="modal" id="numbox" role="dialog" aria-modal="true" aria-labelledby="numTitle">
+ <div class="mb nb">
+  <div class="mh"><h2 id="numTitle">In numbers</h2><button class="ib" data-close="numbox">Close</button></div>
+  <div id="numBody"></div>
  </div>
 </div>
 <div class="modal" id="authbox" role="dialog" aria-modal="true" aria-labelledby="authTitle">
@@ -724,10 +757,11 @@ const dupFinish=(b,finish,skip)=>b.reads.some((r,j)=>j!==skip&&r.status!='readin
 const copy=b=>JSON.parse(JSON.stringify(b));
 
 /* ---------- View state ---------- */
-const st={shelf:'reading',year:'',months:new Set(),fmt:'',theme:'',cat:'',author:'',hl:false,fav:false,nt:false,q:''};
+const st={shelf:'reading',year:'',months:new Set(),fmt:'',theme:'',cat:'',author:'',hl:false,fav:false,nt:false,q:'',pick:null};
 let limit=150;
 function rebuild(){buildFilters();render();if(openId){if(S.lib.some(b=>b.id==openId))openDetail(openId,true);else closeDetail()}}
 function matches(b,o={}){
+ if(st.pick&&!st.pick.ids.has(b.id))return false;
  if(!o.noShelf&&st.shelf!='all'&&b.shelf!=st.shelf)return false;
  if(!o.noDate&&(st.year||st.months.size)){
   if(!doneReads(b).some(r=>(!st.year||r.finish.slice(0,4)==st.year)&&(!st.months.size||st.months.has(+r.finish.slice(5,7)-1))))return false;
@@ -784,7 +818,7 @@ function summary(){
  const mm=MON.map((_,i)=>read.filter(x=>+x.r.finish.slice(5,7)-1==i));const max=Math.max(1,...mm.map(a=>a.length));
  const seg=a=>{const c={};a.forEach(x=>{const f=x.b.formats[0]||'none';c[f]=(c[f]||0)+1});return [...FMT_ORDER,'none'].filter(f=>c[f]).map(f=>`<i style="height:${c[f]/a.length*100}%;background:var(--f-${f})"></i>`).join('')};
  const used=[...FMT_ORDER,'none'].filter(f=>read.some(x=>(x.b.formats[0]||'none')==f));
- $('summary').innerHTML=`<div class="stats"><h2>${Y}: ${pl(read.length,'book')} read</h2>${dnf?`<span class="stat"><b>${dnf}</b>didn't finish</span>`:''}${pool.filter(b=>b.shelf=='reading').length?`<span class="stat"><b>${pool.filter(b=>b.shelf=='reading').length}</b>reading now</span>`:''}</div>
+ $('summary').innerHTML=`<div class="stats"><h2>${Y}: ${pl(read.length,'book')} read</h2>${dnf?`<span class="stat"><b>${dnf}</b>didn't finish</span>`:''}${pool.filter(b=>b.shelf=='reading').length?`<span class="stat"><b>${pool.filter(b=>b.shelf=='reading').length}</b>reading now</span>`:''}<button class="ib" id="openNum" style="height:34px;font-size:13px;align-self:center">In numbers</button></div>
  <div class="bars">${mm.map((a,i)=>`<button data-bm="${i}" aria-pressed="${st.shelf=='read'&&st.months.has(i)&&st.year==Y}" aria-label="${MONL[i]}: ${a.length}" title="${MONL[i]} ${Y}: ${pl(a.length,'book')} finished" style="height:${Math.max(6,a.length/max*100)}%">${seg(a)}</button>`).join('')}</div>
  <div class="blab">${MON.map((m,i)=>`<span>${m}<br>${mm[i].length}</span>`).join('')}</div>
  <div class="legend">${used.map(f=>`<span><i style="background:var(--f-${f})"></i>${f=='none'?'No format':FMT[f]}</span>`).join('')}<span>Books finished by month. Tap a month to see them.</span></div>`;
@@ -808,7 +842,7 @@ function render(){
  const fl=S.lib.filter(b=>b.flag);$('flags').hidden=!fl.length;
  if(fl.length){const open=$('flags').open;$('flags').innerHTML=`<summary>${pl(fl.length,'book')} need${fl.length>1?'':'s'} your decision</summary>${fl.map(b=>{const m=b.flag=='checkedition'?findMatch(b,b.id):null;return `<div class="flag"><p><b>${esc(b.title)}</b>${b.authors[0]?' · '+esc(b.authors[0]):''}: ${b.flag=='nomatch'?'no match on Google Books or Open Library, so details and cover are missing. Use Find match, keep it as it is, or remove it.':m?`looks like <b>${esc(m.x.title)}</b> already on your ${esc(SH[m.x.shelf])} shelf, but with a different ISBN. Is it the same book in another edition?`:'check the edition.'}</p>${b.flag=='nomatch'?`<button class="ib" data-act="find" data-e="${esc(b.id)}">Find match</button><button class="ib" data-act="keep" data-e="${esc(b.id)}">Keep</button>`:`${m?`<button class="ib" data-act="merge" data-e="${esc(b.id)}">Same book: merge</button>`:''}<button class="ib" data-act="keep" data-e="${esc(b.id)}">Different book</button>`}<button class="ib" data-act="remove" data-e="${esc(b.id)}">Remove</button></div>`}).join('')}`;$('flags').open=open}
  // filter chips
- const act=[];if(st.year)act.push(['year','Finished in '+st.year]);st.months.forEach(m=>act.push(['m'+m,MONL[m]]));if(st.fmt)act.push(['fmt',FMT[st.fmt]]);if(st.hl)act.push(['hl','Has highlights']);if(st.fav)act.push(['fav','★ Favourites']);if(st.nt)act.push(['nt','With a note']);if(st.theme)act.push(['theme','Theme: '+st.theme]);if(st.cat)act.push(['cat',st.cat]);if(st.author)act.push(['author','Author: '+st.author]);if(st.q)act.push(['q','“'+st.q+'”']);
+ const act=[];if(st.pick)act.push(['pick',st.pick.label]);if(st.year)act.push(['year','Finished in '+st.year]);st.months.forEach(m=>act.push(['m'+m,MONL[m]]));if(st.fmt)act.push(['fmt',FMT[st.fmt]]);if(st.hl)act.push(['hl','Has highlights']);if(st.fav)act.push(['fav','★ Favourites']);if(st.nt)act.push(['nt','With a note']);if(st.theme)act.push(['theme','Theme: '+st.theme]);if(st.cat)act.push(['cat',st.cat]);if(st.author)act.push(['author','Author: '+st.author]);if(st.q)act.push(['q','“'+st.q+'”']);
  $('active').innerHTML=act.map(([k,l])=>`<button class="chip" data-x="${k}">${esc(l)} ✕</button>`).join('');
  $('fCount').textContent=act.length?`(${act.length})`:'';
  const items=sorted(S.lib.filter(b=>matches(b)));
@@ -1311,6 +1345,62 @@ async function addWant(i,btn){
  }catch(e){btn.disabled=false;btn.textContent='Add to Want to read';toast("Couldn't add it: "+e.message)}
 }
 
+/* ---------- In numbers (spec 6.11; panel as Screen Log's) ----------
+   Scope: reads finished in the chosen year (or all years). "Books finished" counts finished reads, so a reread
+   counts again in the year it was finished (spec 4.4). Book-level insights use each book once.
+   Every figure and row is tappable: it shows exactly those books in the library (filter chip "In numbers: …"). */
+let NY=null,NSETS={};
+function numSet(key,label,books){NSETS[key]={label,ids:new Set(books.map(b=>b.id))};return key}
+function openNumbers(y){
+ if(y!==undefined)NY=y;else NY=st.year||String(new Date().getFullYear());
+ const Y=NY,inY=r=>!Y||r.finish.slice(0,4)==Y;NSETS={};
+ const years=[...new Set(S.lib.flatMap(b=>doneReads(b).map(r=>r.finish.slice(0,4))))].sort().reverse();
+ const all=[];S.lib.forEach(b=>doneReads(b).forEach(r=>{if(inY(r))all.push({b,r})}));
+ const fin=all.filter(x=>x.r.status=='read'),dnf=all.filter(x=>x.r.status=='dnf');
+ const uniq=a=>[...new Map(a.map(x=>[x.b.id,x.b])).values()];
+ const books=uniq(fin),label=Y||'All years';
+ const pages=fin.reduce((t,x)=>t+(x.b.pages||0),0),noPages=fin.filter(x=>!x.b.pages).length;
+ const fig=(v,l,key)=>key?`<button class="figb" data-nk="${key}"><b>${v}</b><span>${l}</span></button>`:`<div><b>${v}</b><span>${l}</span></div>`;
+ const rank=(title,arr,keyp,fmt=v=>v)=>{if(!arr.length)return '';const max=arr[0][1];return `<section><h3>${title}</h3>${arr.map(([v,c,bs],i)=>`<div class="rk"><button data-nk="${numSet(keyp+i,`${title}: ${fmt(v)}`,bs)}">${esc(fmt(v))}</button><em>${c}</em><i><u style="width:${Math.round(c/max*100)}%"></u></i></div>`).join('')}</section>`};
+ const tally=(items,keysOf,n=6)=>{const m={};items.forEach(b=>keysOf(b).forEach(k=>{if(!k)return;(m[k]=m[k]||[]).push(b)}));return Object.entries(m).map(([k,bs])=>[k,bs.length,bs]).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).slice(0,n)};
+ // Volume
+ const dnfRate=all.length?Math.round(dnf.length/all.length*100):0;
+ const per=Y?MON.map((m,i)=>[m,fin.filter(x=>+x.r.finish.slice(5,7)-1==i)]):[...years].reverse().map(yy=>[yy,S.lib.flatMap(b=>doneReads(b).filter(r=>r.status=='read'&&r.finish.slice(0,4)==yy).map(r=>({b,r})))]);
+ const pmax=Math.max(1,...per.map(p=>p[1].length));
+ const bars=`<div class="nbars" style="--n:${per.length}">${per.map(([m,a],i)=>`<button ${a.length?'':'disabled'} data-nk="${numSet('per'+i,`Finished in ${m}${Y?' '+Y:''}`,uniq(a))}" title="${m}: ${pl(a.length,'book')}" style="height:${Math.max(4,a.length/pmax*100)}%"></button>`).join('')}</div><div class="nlab" style="--n:${per.length}">${per.map(([m,a])=>`<span>${m}<br>${a.length}</span>`).join('')}</div>`;
+ const dnfMonths=tally(uniq(dnf).map(b=>b),b=>doneReads(b).filter(r=>r.status=='dnf'&&inY(r)).map(r=>MONL[+r.finish.slice(5,7)-1]+(Y?'':' '+r.finish.slice(0,4))),12);
+ // Antilibrary: themes bought (added to Owned in scope) against themes read (finished in scope)
+ const bought=S.lib.filter(b=>b.formats.length&&(!Y||(b.added||'').slice(0,4)==Y));
+ const tm={};bought.forEach(b=>b.themes.forEach(t=>{(tm[t]=tm[t]||{b:[],r:[]}).b.push(b)}));books.forEach(b=>b.themes.forEach(t=>{(tm[t]=tm[t]||{b:[],r:[]}).r.push(b)}));
+ const trows=Object.entries(tm).sort((a,b)=>(b[1].b.length+b[1].r.length)-(a[1].b.length+a[1].r.length)||a[0].localeCompare(b[0])).slice(0,12);
+ const themesTable=trows.length?`<div class="two"><span class="h">Theme</span><span class="h n">Bought</span><span class="h n">Read</span>${trows.map(([t,v],i)=>`<button data-nk="${numSet('tt'+i,'Theme: '+t,[...new Set([...v.b,...v.r])])}">${esc(t)}</button><span class="n">${v.b.length?`<button data-nk="${numSet('tb'+i,`Bought${Y?' in '+Y:''}: ${t}`,v.b)}">${v.b.length}</button>`:'0'}</span><span class="n">${v.r.length?`<button data-nk="${numSet('tr'+i,`Read${Y?' in '+Y:''}: ${t}`,v.r)}">${v.r.length}</button>`:'0'}</span>`).join('')}</div>`:'<p class="kvs">No themed books in this period.</p>';
+ // What he reads
+ const fmtRows=[...FMT_ORDER,'none'].map(f=>{const bs=uniq(fin.filter(x=>(x.b.formats[0]||'none')==f));return [f,bs.length,bs]}).filter(r=>r[1]).sort((a,b)=>b[1]-a[1]);
+ const authors=tally(fin.map(x=>x.b),b=>b.authors.slice(0,1));
+ const firstBy={};S.lib.forEach(b=>doneReads(b).filter(r=>r.status=='read').forEach(r=>{const a=fold(b.authors[0]||'');if(a&&(!firstBy[a]||r.finish<firstBy[a]))firstBy[a]=r.finish}));
+ const newA=fin.filter(x=>{const a=fold(x.b.authors[0]||'');return a&&firstBy[a]==x.r.finish}),retA=fin.filter(x=>{const a=fold(x.b.authors[0]||'');return a&&firstBy[a]<x.r.finish});
+ const fy=books.map(b=>+String(b.published||'').slice(0,4)).filter(y=>y>1000);let decs='';
+ if(fy.length){const dm={};books.forEach(b=>{const y=+String(b.published||'').slice(0,4);if(y>1000){const d=Math.floor(y/10)*10;(dm[d]=dm[d]||[]).push(b)}});const ks=Object.keys(dm).map(Number),lo=Math.min(...ks),hi=Math.max(...ks),mx=Math.max(...Object.values(dm).map(a=>a.length));const rows=[];for(let d=hi;d>=lo;d-=10){const a=dm[d]||[];rows.push(`<div class="rk">${a.length?`<button data-nk="${numSet('dec'+d,`Published in the ${d}s`,a)}">${d}s</button>`:`<span class="rk0">${d}s</span>`}<em>${pl(a.length,'book')}${a.length?` · ${Math.round(a.length/fy.length*100)}%`:''}</em><i><u style="width:${Math.round(a.length/mx*100)}%"></u></i></div>`)}decs=`<section class="decs"><h3>Books by decade of publication</h3>${rows.join('')}${fy.length<books.length?`<p class="hint">${pl(books.length-fy.length,'book')} without a publication year.</p>`:''}</section>`}
+ const rereadX=fin.filter(x=>doneReads(x.b).some(r=>r.status=='read'&&r.finish<x.r.finish));
+ const most=books.map(b=>[b.title,doneReads(b).filter(r=>r.status=='read').length,[b]]).filter(r=>r[1]>1).sort((a,b)=>b[1]-a[1]).slice(0,6);
+ // Reading into writing
+ const hl=books.filter(b=>b.highlights),noHl=books.filter(b=>!b.highlights),withNote=books.filter(hasNote),favs=books.filter(b=>b.favourite);
+ const favThemes=tally(favs,b=>b.themes);
+ $('numTitle').textContent=`${label} in numbers`;
+ $('numBody').innerHTML=`<div class="nyears">${[['','All years'],...years.map(y=>[y,y])].map(([v,l])=>`<button class="chip" data-ny="${v||'*'}" aria-pressed="${(Y||'')==v}">${l}</button>`).join('')}</div>
+ <div class="big">${fig(fin.length,`books finished`,fin.length&&numSet('fin','Finished'+(Y?' in '+Y:''),books))}${fig(pages.toLocaleString('en-GB'),`pages${noPages?` (${noPages} without a page count)`:''}`)}${fig(dnfRate+'%',`didn't finish · ${dnf.length} of ${all.length}`,dnf.length&&numSet('dnf',"Didn't finish"+(Y?' in '+Y:''),uniq(dnf)))}${fig(rereadX.length,rereadX.length==1?'reread':'rereads',rereadX.length&&numSet('rr','Rereads'+(Y?' in '+Y:''),uniq(rereadX)))}</div>
+ <div class="nsec"><h3>Volume</h3><section><h3 style="font-size:15px;margin:0 0 8px">Books finished by ${Y?'month':'year'}</h3>${bars}</section>${dnf.length?`<div class="ranks" style="margin-top:16px">${rank("Months you abandoned books",dnfMonths,'dm')}</div>`:''}</div>
+ <div class="nsec"><h3>Antilibrary</h3><section><h3 style="font-size:15px;margin:0 0 8px">Themes bought against themes read</h3><p class="hint" style="margin:0 0 10px">Bought: books added to your shelves with a format${Y?' in '+Y:''}. Read: books finished${Y?' in '+Y:''}.</p>${themesTable}</section></div>
+ <div class="nsec"><h3>What you read</h3>
+  <div class="ranks">${rank('Formats',fmtRows,'fm',f=>f=='none'?'No format':FMT[f])}${rank('Top authors',authors,'au')}
+   <section><h3>New and returning authors</h3><div class="rk"><button data-nk="${numSet('newA','By new authors',uniq(newA))}">New to you</button><em>${newA.length}</em><i><u style="width:${fin.length?Math.round(newA.length/fin.length*100):0}%"></u></i></div><div class="rk"><button data-nk="${numSet('retA','By returning authors',uniq(retA))}">Returning</button><em>${retA.length}</em><i><u style="width:${fin.length?Math.round(retA.length/fin.length*100):0}%"></u></i></div><p class="hint">An author is new if you hadn't finished one of their books before.</p></section>
+   ${rank('Top themes',tally(books,b=>b.themes),'th')}${rank('Top categories',tally(books,b=>b.categories),'ca')}${most.length?rank('Read most often',most,'mo'):''}${decs}</div></div>
+ <div class="nsec"><h3>Reading into writing</h3><div class="big">${fig(hl.length,'finished with Readwise highlights',hl.length&&numSet('hl','Finished, with highlights',hl))}${fig(noHl.length,'finished without highlights',noHl.length&&numSet('nohl','Finished, no highlights',noHl))}${fig(withNote.length,'finished with a note',withNote.length&&numSet('nt','Finished, with a note',withNote))}${fig(favs.length,'★ favourites',favs.length&&numSet('fv','Favourites finished'+(Y?' in '+Y:''),favs))}</div>${favThemes.length?`<div class="ranks">${rank('Favourites by theme',favThemes,'ft')}</div>`:''}</div>
+ <p class="hint" style="margin-top:18px">Based on ${pl(all.length,'finished read')}${Y?' in '+Y:' across all years'} (${pl(books.length,'book')}). A reread counts again in the year it was finished. Formats use each book's first format. Tap any figure or name to see those books.</p>`;
+ $('numbox').classList.add('on');
+}
+function pickFromNumbers(key){const p=NSETS[key];if(!p||!p.ids.size)return;$('numbox').classList.remove('on');clearAll();st.pick={label:'In numbers: '+p.label,ids:p.ids};st.shelf='all';limit=150;render();window.scrollTo({top:0});toast(pl(p.ids.size,'book'))}
+
 /* ---------- Edit book (backlog item agreed by Ola, 13 Dec 2026) ----------
    Edits the details and the cover. A picked image is shrunk to a small JPEG (max 400×600) and kept with the
    book as a data URL, because pages can't show images from the private repo without signing in. A pasted link
@@ -1359,7 +1449,7 @@ function boot(){
 }
 /* ---------- Self-update (as Screen Log v3.3) ----------
    Bump BUILD here AND in version.json on every deploy, in the same commit. */
-const BUILD='2026-12-13.10';
+const BUILD='2026-12-13.11';
 async function checkUpdate(){
  if(window.RT_TEST)return;
  try{
@@ -1431,7 +1521,7 @@ $('fTheme').onchange=e=>{st.theme=e.target.value;limit=150;render()};
 $('fCat').onchange=e=>{st.cat=e.target.value;limit=150;render()};
 $('fAuthor').oninput=e=>{st.author=e.target.value.trim();limit=150;render()};
 let qt;$('q').oninput=e=>{clearTimeout(qt);qt=setTimeout(()=>{st.q=e.target.value.trim();limit=150;render()},150)};
-function clearAll(){Object.assign(st,{year:'',months:new Set(),fmt:'',theme:'',cat:'',author:'',hl:false,fav:false,nt:false,q:''});['fTheme','fCat','fAuthor','q'].forEach(i=>$(i).value='');limit=150}
+function clearAll(){Object.assign(st,{year:'',months:new Set(),fmt:'',theme:'',cat:'',author:'',hl:false,fav:false,nt:false,q:'',pick:null});['fTheme','fCat','fAuthor','q'].forEach(i=>$(i).value='');limit=150}
 $('clearF').onclick=()=>{clearAll();render()};
 // A tap on an author, theme or category in the detail panel shows every matching book on every shelf.
 function wholeLibrary(){clearAll();st.shelf='all';closeDetail()}
@@ -1447,8 +1537,11 @@ document.addEventListener('click',async e=>{
  if(d.bm!=null){const m=+d.bm,Y=$('summary').dataset.y;if(st.shelf=='read'&&st.year==Y&&st.months.has(m))st.months.delete(m);else{if(st.year!=Y||st.shelf!='read')st.months.clear();st.year=Y;st.shelf='read';st.months.add(m)}limit=150;render();return}
  if(d.f!=null){st.fmt=d.f;limit=150;render();return}
  if(d.hl!=null){st.hl=d.hl=='1';limit=150;render();return}
- if(d.x){const k=d.x;if(/^m\d+$/.test(k))st.months.delete(+k.slice(1));else if(k=='hl')st.hl=false;else if(k=='fav')st.fav=false;else if(k=='nt')st.nt=false;else{st[k]='';const el={theme:'fTheme',cat:'fCat',author:'fAuthor',q:'q'}[k];if(el)$(el).value=''}limit=150;render();return}
+ if(d.x){const k=d.x;if(/^m\d+$/.test(k))st.months.delete(+k.slice(1));else if(k=='hl')st.hl=false;else if(k=='fav')st.fav=false;else if(k=='pick')st.pick=null;else if(k=='nt')st.nt=false;else{st[k]='';const el={theme:'fTheme',cat:'fCat',author:'fAuthor',q:'q'}[k];if(el)$(el).value=''}limit=150;render();return}
  if(d.fa!=null){openAuthor(d.fa);return}
+ if(t.id=='openNum'){openNumbers();return}
+ if(d.ny){openNumbers(d.ny=='*'?'':d.ny);return}
+ if(d.nk){pickFromNumbers(d.nk);return}
  if(t.id=='authFilter'){const n=AUTH.name;$('authbox').classList.remove('on');wholeLibrary();st.author=n;$('fAuthor').value=n;render();return}
  if(d.aw!=null){addWant(+d.aw,t);return}
  if(d.fv!=null){st.fav=d.fv=='1';limit=150;render();return}
