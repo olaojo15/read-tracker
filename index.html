@@ -332,6 +332,12 @@ details.more2 summary{cursor:pointer;font-weight:600;font-size:14px;margin:16px 
 .kvs{font-size:14px;color:var(--mute);margin:0 0 10px}
 .prog{height:6px;background:var(--chip);border-radius:3px;overflow:hidden;margin:10px 0}.prog i{display:block;height:100%;background:var(--acc);width:0;transition:width .2s}
 .imprev summary{cursor:pointer;font-weight:600;margin:8px 0}.imprev ul{margin:4px 0 8px;padding-left:20px;font-size:14px;max-height:220px;overflow:auto}
+.edgrid{display:grid;grid-template-columns:130px minmax(0,1fr);gap:18px}
+.edcv{display:flex;flex-direction:column;gap:6px;margin-top:10px}.edcv .ib{height:36px;font-size:13px}
+.edrow{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.edlink{display:flex;gap:8px}.edlink input{flex:1}
+.field textarea{width:100%;border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:10px 12px;font:16px/1.5 Inter,system-ui,sans-serif;resize:vertical}
+@media(max-width:560px){.edgrid{grid-template-columns:1fr}.edgrid>div:first-child{display:grid;grid-template-columns:100px 1fr;gap:12px;align-items:start}.edcv{margin-top:0}}
 .toast{position:fixed;bottom:calc(20px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 8px 8px 16px;border-radius:22px;z-index:90;font-size:14px;display:none;align-items:center;gap:10px;max-width:92vw}
 .toast button{background:none;border:1px solid color-mix(in srgb,var(--bg) 40%,transparent);color:var(--bg);border-radius:16px;padding:4px 12px;cursor:pointer;font-weight:600}
 .toast.on{display:flex}
@@ -385,6 +391,28 @@ details.more2 summary{cursor:pointer;font-weight:600;font-size:14px;margin:16px 
   </div>
   <div id="imp2" hidden><p class="kvs" id="iProgTxt">Reading…</p><div class="prog"><i id="iProg"></i></div><p class="hint">This takes a few minutes for a few hundred books. Keep this window open.</p></div>
   <div id="imp3" hidden></div>
+ </div>
+</div>
+
+<div class="modal" id="editbox" role="dialog" aria-modal="true" aria-labelledby="edTitle">
+ <div class="mb">
+  <div class="mh"><h2 id="edTitle">Edit book</h2><button class="ib" data-close="editbox">Close</button></div>
+  <div class="edgrid">
+   <div><div class="post" id="edCover"></div>
+    <div class="edcv"><button class="ib" id="edPick">Choose image</button><button class="ib" id="edNoCover">Remove cover</button></div>
+    <input type="file" id="edFile" accept="image/*" hidden></div>
+   <div>
+    <div class="field"><label for="edT">Title</label><input id="edT" autocomplete="off"></div>
+    <div class="field"><label for="edS">Subtitle</label><input id="edS" autocomplete="off"></div>
+    <div class="field"><label for="edA">Author(s)</label><input id="edA" autocomplete="off"><p class="hint">First name then surname. Separate several authors with commas.</p></div>
+    <div class="edrow"><div class="field"><label for="edY">Year published</label><input id="edY" inputmode="numeric" maxlength="4" autocomplete="off"></div><div class="field"><label for="edP">Pages</label><input id="edP" inputmode="numeric" autocomplete="off"></div></div>
+    <div class="field"><label for="edPub">Publisher</label><input id="edPub" autocomplete="off"></div>
+    <div class="field"><label for="edL">Cover image link</label><div class="edlink"><input id="edL" type="url" placeholder="https://…" autocomplete="off"><button class="ib" id="edLGo">Use link</button></div><p class="hint">For example, right-click the cover on the book's Amazon page and copy the image address.</p></div>
+    <div class="field"><label for="edSyn">Synopsis</label><textarea id="edSyn" rows="6"></textarea></div>
+   </div>
+  </div>
+  <div class="err" id="edErr" role="alert"></div>
+  <div style="display:flex;gap:8px;justify-content:flex-end"><button class="ib" data-close="editbox">Cancel</button><button class="ib primary" id="edSave">Save changes</button></div>
  </div>
 </div>
 
@@ -768,7 +796,7 @@ function openDetail(id,keep){
   <div class="dsec"><h4>Themes</h4><div class="themes">${b.themes.map(t=>`<span class="chip"><button class="lnk" data-fth="${esc(t)}">${esc(t)}</button><button class="lnk" data-rt="${esc(t)}" aria-label="Remove theme ${esc(t)}">✕</button></span>`).join('')}<input id="thIn" list="themeList" placeholder="Add a theme" autocomplete="off"><datalist id="themeList">${[...new Set(S.lib.flatMap(x=>x.themes))].sort().map(t=>`<option value="${esc(t)}">`).join('')}</datalist><button class="ib" id="thAdd" style="height:36px">Add</button></div></div>
   ${b.synopsis?`<div class="dsec"><h4>Synopsis</h4><p class="syn${synOpen||b.synopsis.length<500?'':' clip'}">${esc(b.synopsis)}</p>${!synOpen&&b.synopsis.length>=500?'<button class="more" id="synMore">Read more</button>':''}</div>`:''}
   <div class="dsec"><dl class="kv">${b.categories.length?`<dt>Categories</dt><dd>${b.categories.map(c=>`<button class="lnk" data-fc="${esc(c)}">${esc(c)}</button>`).join(', ')}</dd>`:''}${b.isbns.length?`<dt>ISBN</dt><dd>${esc(b.isbns.join(', '))}</dd>`:''}</dl></div>
-  <div class="dact"><button class="ib" data-act="hl" data-e="${esc(b.id)}" aria-pressed="${!!b.highlights}"><span class="icn" style="margin:0;color:inherit">${ICON_HL}</span> Has highlights</button><button class="ib" data-act="find" data-e="${esc(b.id)}">Find match</button><button class="ib" data-act="remove" data-e="${esc(b.id)}">Remove</button>${b.googleId?`<a class="ib" href="https://books.google.com/books?id=${enc(b.googleId)}" target="_blank" rel="noopener">Google Books ↗</a>`:''}${b.olWork?`<a class="ib" href="https://openlibrary.org/works/${enc(b.olWork)}" target="_blank" rel="noopener">Open Library ↗</a>`:''}</div>
+  <div class="dact"><button class="ib" data-act="hl" data-e="${esc(b.id)}" aria-pressed="${!!b.highlights}"><span class="icn" style="margin:0;color:inherit">${ICON_HL}</span> Has highlights</button><button class="ib" data-act="edit" data-e="${esc(b.id)}">Edit book</button><button class="ib" data-act="find" data-e="${esc(b.id)}">Find match</button><button class="ib" data-act="remove" data-e="${esc(b.id)}">Remove</button>${b.googleId?`<a class="ib" href="https://books.google.com/books?id=${enc(b.googleId)}" target="_blank" rel="noopener">Google Books ↗</a>`:''}${b.olWork?`<a class="ib" href="https://openlibrary.org/works/${enc(b.olWork)}" target="_blank" rel="noopener">Open Library ↗</a>`:''}</div>
  </div>`;
  $('drawer').classList.add('open');$('dscrim').classList.add('on');if(keep)$('drawer').scrollTop=sc;else $('dclose').focus();
 }
@@ -820,6 +848,7 @@ async function act(kind,id){
  if(kind=='merge'){const m=findMatch(b,b.id);if(!m)return;const merged=mergeInto(m.x,b);merged.flag=null;change([{t:'put',b:merged},{t:'del',id:b.id}]);if(openId==b.id)openDetail(merged.id);toast(`Merged into “${m.x.title}”`);return}
  if(kind=='remove'){if(!await ask('Remove this book?',`“${b.title}” will be removed from Read Tracker, with its reads, formats and themes. You can add it again later.`,'Remove'))return;change([{t:'del',id}]);closeDetail();toast('Removed: '+b.title);return}
  if(kind=='find'){openAdd({mode:'find',book:b})}
+ if(kind=='edit'){openEdit(b.id)}
 }
 async function toggleFormat(id,f){
  const b=find(id);if(!b)return;const nb=copy(b);
@@ -1120,6 +1149,32 @@ async function saveBatch(btn){
  change(ops);BATCH=[];ls.del(K_BATCH);drawBatch();sStat(`Saved: ${pl(added.length,'new book')}${fmts?`, ${pl(fmts,'format')} added to books you had`:''}.`);saveAll();
 }
 
+/* ---------- Edit book (backlog item agreed by Ola, 13 Dec 2026) ----------
+   Edits the details and the cover. A picked image is shrunk to a small JPEG (max 400×600) and kept with the
+   book as a data URL, because pages can't show images from the private repo without signing in. A pasted link
+   is kept as the link. Saving a book flagged "no match" clears the flag: Ola has supplied the details himself. */
+let ED=null;
+function openEdit(id){
+ const b=find(id);if(!b)return;ED={id,cover:b.cover||''};
+ $('edT').value=b.title;$('edS').value=b.subtitle||'';$('edA').value=b.authors.join(', ');$('edY').value=b.published||'';$('edP').value=b.pages||'';$('edPub').value=b.publisher||'';$('edL').value=/^https?:/.test(b.cover||'')?b.cover:'';$('edSyn').value=b.synopsis||'';$('edErr').textContent='';
+ drawEdCover();$('editbox').classList.add('on');$('edT').focus();
+}
+function drawEdCover(){const b=find(ED.id);$('edCover').innerHTML=cover({...b,cover:ED.cover,title:$('edT').value||b.title,authors:$('edA').value?$('edA').value.split(','):b.authors});$('edNoCover').disabled=!ED.cover}
+async function shrinkImage(file){
+ const img=await new Promise((res,rej)=>{const u=URL.createObjectURL(file),im=new Image();im.onload=()=>{URL.revokeObjectURL(u);res(im)};im.onerror=()=>{URL.revokeObjectURL(u);rej(new Error("Couldn't open that image"))};im.src=u});
+ const k=Math.min(1,600/img.naturalHeight,400/img.naturalWidth),c=document.createElement('canvas');c.width=Math.max(1,Math.round(img.naturalWidth*k));c.height=Math.max(1,Math.round(img.naturalHeight*k));
+ c.getContext('2d').drawImage(img,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.82);
+}
+async function saveEdit(){
+ const b=find(ED.id);if(!b)return;const title=$('edT').value.trim(),y=$('edY').value.trim(),pg=$('edP').value.trim();
+ if(!title){$('edErr').textContent='A book needs a title.';return}
+ if(y&&!/^\d{3,4}$/.test(y)){$('edErr').textContent='Year should be four digits, e.g. 1989.';return}
+ if(pg&&!/^\d+$/.test(pg)){$('edErr').textContent='Pages should be a number.';return}
+ const nb={...copy(b),title,subtitle:$('edS').value.trim(),authors:$('edA').value.split(',').map(a=>a.trim()).filter(Boolean),published:y,pages:pg?+pg:null,publisher:$('edPub').value.trim(),synopsis:$('edSyn').value.trim(),cover:ED.cover};
+ const wasFlag=b.flag=='nomatch';if(wasFlag)nb.flag=null;
+ put(nb);$('editbox').classList.remove('on');openDetail(b.id,true);toast(wasFlag?'Saved. It no longer needs a decision.':'Changes saved');ED=null;
+}
+
 /* ---------- Settings ---------- */
 function openSettings(){$('setInfo').textContent=`Connected to ${cfg.owner}/${cfg.repo} · ${pl(S.lib.length,'book')}`;$('uOwner').value=cfg.owner;$('uRepo').value=cfg.repo;['uToken','uGb','uPass'].forEach(i=>$(i).value='');$('uErr').textContent='';closeF();$('setbox').classList.add('on')}
 async function checkConn(c){
@@ -1142,7 +1197,7 @@ function boot(){
 }
 /* ---------- Self-update (as Screen Log v3.3) ----------
    Bump BUILD here AND in version.json on every deploy, in the same commit. */
-const BUILD='2026-12-13.8';
+const BUILD='2026-12-13.9';
 async function checkUpdate(){
  if(window.RT_TEST)return;
  try{
@@ -1188,6 +1243,12 @@ $('setForm').onsubmit=async e=>{
 $('lockNow').onclick=()=>{try{sessionStorage.removeItem(K_UNLOCK)}catch(e){}cfg.remember=false;ls.set(K_CFG,cfg);$('setbox').classList.remove('on');show('lock')};
 $('forget').onclick=async()=>{if(hasPending()&&!await ask('Unsaved changes','Some changes have not reached GitHub yet and will be lost. Forget this device anyway?','Forget'))return;if(!hasPending()&&!await ask('Forget this device?','This clears your passcode, token, Google Books key and cached copy from this browser. Your data on GitHub is untouched.','Forget'))return;[K_CFG,K_CACHE].forEach(ls.del);try{sessionStorage.clear()}catch(e){}location.reload()};
 $('goImport').onclick=openImport;
+$('edPick').onclick=()=>{$('edFile').value='';$('edFile').click()};
+$('edFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;$('edErr').textContent='';try{ED.cover=await shrinkImage(f);drawEdCover()}catch(err){$('edErr').textContent=err.message}};
+$('edLGo').onclick=async()=>{const u=$('edL').value.trim();$('edErr').textContent='';if(!/^https?:\/\/\S+$/.test(u)){$('edErr').textContent='Paste a full web address starting https://';return}$('edLGo').disabled=true;$('edSave').disabled=true;$('edLGo').textContent='Checking…';const w=await probeImg(u);$('edLGo').disabled=false;$('edSave').disabled=false;$('edLGo').textContent='Use link';if(!ED)return;if(!w){$('edErr').textContent="That link didn't load as an image. Copy the image address itself, not the page address.";return}ED.cover=u;drawEdCover()};
+$('edNoCover').onclick=()=>{ED.cover='';$('edL').value='';drawEdCover()};
+$('edSave').onclick=saveEdit;
+['edT','edA'].forEach(i=>$(i).addEventListener('input',()=>{if(ED&&!ED.cover)drawEdCover()}));
 $('scanGo').onclick=startCam;$('scanPhoto').onclick=()=>{stopCam();$('sPhoto').value='';$('sPhoto').click()};$('sPhoto').onchange=e=>{const f=e.target.files[0];if(f)decodePhoto(f)};$('scanStop').onclick=()=>{stopCam();sStat('')};
 $('toFull').onclick=e=>{e.preventDefault();stopCam();ss.set(P+'full','1');show('app');render()};
 $('toScan').onclick=()=>{closeF();try{sessionStorage.removeItem(P+'full')}catch(e){}showScan()};
@@ -1254,7 +1315,7 @@ document.addEventListener('click',async e=>{
  if(t.id=='synMore'){synOpen=true;openDetail(openId,true);return}
  if(t.id=='dclose'){closeDetail();return}
 });
-document.querySelectorAll('.modal').forEach(m=>m.addEventListener('click',e=>{if(e.target===m&&!['confirmbox','fmtbox','importbox'].includes(m.id))m.classList.remove('on')}));
+document.querySelectorAll('.modal').forEach(m=>m.addEventListener('click',e=>{if(e.target===m&&!['confirmbox','fmtbox','importbox','editbox'].includes(m.id))m.classList.remove('on')}));
 document.addEventListener('keydown',e=>{if(e.key!='Escape')return;if($('confirmbox').classList.contains('on'))return $('cNo').click();if($('fmtbox').classList.contains('on'))return $('fmtNo').click();const m=[...document.querySelectorAll('.modal.on')].pop();if(m)return m.classList.remove('on');if(openId)return closeDetail();closeF()});
 window.addEventListener('pagehide',()=>{if(hasPending())saveAll()});
 boot();
