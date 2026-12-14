@@ -570,7 +570,7 @@ const normT=s=>{const f=fold(s);let h=f.split(/[:(]/)[0];if(!h.replace(/[^a-z0-9
 // Looser title test for lookups: same main title, one a prefix of the other, or most words shared (e.g. "Saga, Volume One" / "Saga Vol. 1").
 const NUMW={one:'1',two:'2',three:'3',four:'4',five:'5',six:'6',seven:'7',eight:'8',nine:'9',ten:'10'};
 const STOPW=new Set(['the','a','an','of','and','to','in','on','for','with','vol','volume','book','edition','illustrated','collection','complete','works','novel']);
-const tWords=s=>fold(s).replace(/&/g,' and ').replace(/[^a-z0-9 ]+/g,' ').split(/\s+/).map(w=>NUMW[w]||w).filter(w=>w&&!STOPW.has(w));
+const tWords=s=>fold(s).replace(/&/g,' and ').replace(/[^a-z0-9 ]+/g,' ').split(/\s+/).map(w=>NUMW[w]||w).filter(w=>w&&!/^[a-z]$/.test(w)&&!STOPW.has(w));
 // A longer title only counts when its extra words are the author's name ("Collected Poetry of Nikki Giovanni"),
 // so "The Art of Noticing" and "The Art of Noticing for Writers" stay different books.
 function sameTitle(a,b,authors){
@@ -585,7 +585,12 @@ function sameTitle(a,b,authors){
 // Author names as searchable names: no "ed.", "(ed.)", "various authors" and the like.
 const cleanAuthors=a=>(a||[]).map(x=>String(x).replace(/\((?:ed|eds|editor|editors)\.?\)/ig,'').replace(/^(?:ed|eds)\.\s*/i,'').replace(/\s+and staff$/i,'').trim()).filter(x=>x&&!/^(various( authors)?|anonymous|unknown|staff)$/i.test(x));
 const surnames=a=>new Set((a||[]).map(x=>normA([x])).filter(Boolean));
-const authorOk=(cand,seed)=>{const S2=surnames(cleanAuthors(seed));if(!S2.size)return true;const C=surnames(cand);return !C.size||[...C].some(n=>S2.has(n))};
+// Name words (2+ letters, hyphens split) and surname parts (the last word of each name), so "Ma Yŏng-sin" matches "Yeong-shin Ma"
+// and "Byrne-Harber" matches "Byrne-Haber" (v1.0.14).
+const nameW=a=>new Set((a||[]).flatMap(x=>fold(x).replace(/[^a-z\s-]/g,' ').split(/[\s-]+/)).filter(w=>w.length>1));
+const surP=a=>new Set((a||[]).flatMap(x=>{const t=fold(x).replace(/[^a-z\s-]/g,' ').trim().split(/\s+/);return t.length?t[t.length-1].split('-'):[]}).filter(w=>w.length>1));
+const authorHit=(cand,seed,pub)=>{const sa=cleanAuthors(seed),A=nameW(sa),B=nameW([...(cand||[]),...(pub?[pub]:[])]);const P=new Set([...surP(sa),...surP(cand)]);const pf=fold(pub||'').replace(/[^a-z]/g,'');return [...A].some(w=>(B.has(w)&&P.has(w))||(w.length>3&&surP(sa).has(w)&&pf.includes(w)))};
+const authorOk=(cand,seed,pub)=>{if(!nameW(cleanAuthors(seed)).size)return true;if(!(cand||[]).length&&!pub)return true;return authorHit(cand,seed,pub)};
 const normA=a=>fold((a||[])[0]).trim().split(/\s+/).pop().replace(/[^a-z]/g,'');
 function toIsbn13(s){s=String(s||'').replace(/[^0-9Xx]/g,'');if(s.length==13&&/^97[89]/.test(s))return s;if(s.length==10){const c='978'+s.slice(0,9);let t=0;for(let i=0;i<12;i++)t+=(+c[i])*(i%2?3:1);return c+((10-t%10)%10)}return null}
 function htmlText(h){if(!h)return '';try{const d=new DOMParser().parseFromString(String(h).replace(/<br\s*\/?>/gi,'\n').replace(/<\/p>/gi,'\n\n'),'text/html');return d.body.textContent.replace(/\n{3,}/g,'\n\n').trim()}catch(e){return String(h)}}
@@ -628,9 +633,13 @@ async function lookup(seed){
  else if(seed.isbn){const r=await gb(`/volumes?q=isbn:${seed.isbn}&maxResults=1`);v=(r.items||[])[0]||null}
  if(!v&&seed.title){
   const au=cleanAuthors(seed.authors)[0],t0=seed.title.replace(/\s*\((?:illustrated|unabridged|annotated)[^)]*\)/ig,'');
-  const ok=x=>{const i=x.volumeInfo||{};return (sameTitle(i.title,t0,seed.authors)||sameTitle([i.title,i.subtitle].filter(Boolean).join(': '),t0,seed.authors))&&authorOk(i.authors,seed.authors)};
+  const main=t0.split(/:|\s[-–]\s/)[0].trim(),sw=tWords(t0);
+  // A shortened title ("The Devil's Candy Goes to Hollywood") counts when all its words are in the full title and the author is confirmed (v1.0.14).
+  const part=i=>{if(sw.length<3||!authorHit(i.authors,seed.authors,i.publisher))return false;const W=new Set(tWords([i.title,i.subtitle].filter(Boolean).join(' ')));return sw.every(w=>W.has(w))};
+  const ok=x=>{const i=x.volumeInfo||{};return ((sameTitle(i.title,t0,seed.authors)||sameTitle([i.title,i.subtitle].filter(Boolean).join(': '),t0,seed.authors)||(main!=t0&&sameTitle(i.title,main,seed.authors)))&&authorOk(i.authors,seed.authors,i.publisher))||part(i)};
+  const qs=['intitle:'+t0+(au?' inauthor:'+au:''),t0+(au?' '+au:'')];if(main!=t0&&main.length>2)qs.push('intitle:'+main+(au?' inauthor:'+au:''));if(au)qs.push(t0);
   // Prefer an English-language edition; use another language only when no English edition matches (Ola, 13 Dec 2026).
-  let other=null;for(const q of ['intitle:'+t0+(au?' inauthor:'+au:''),t0+(au?' '+au:'')]){const c=(r=>(r.items||[]).filter(ok))(await gb(`/volumes?q=${enc(q)}&maxResults=10&printType=books`));v=c.find(x=>((x.volumeInfo||{}).language||'').startsWith('en'))||null;other=other||c[0]||null;if(v)break}
+  let other=null;for(const q of qs){const c=(r=>(r.items||[]).filter(ok))(await gb(`/volumes?q=${enc(q)}&maxResults=10&printType=books`));v=c.find(x=>((x.volumeInfo||{}).language||'').startsWith('en'))||null;other=other||c[0]||null;if(v)break}
   if(!v)v=other;
  }
  const b=blank(v?fromVol(v):{title:seed.title||'',authors:seed.authors||[]});
@@ -840,7 +849,7 @@ function render(){
  summary();
  // books needing a decision (spec 4.5, 5.5)
  const fl=S.lib.filter(b=>b.flag);$('flags').hidden=!fl.length;
- if(fl.length){const open=$('flags').open;$('flags').innerHTML=`<summary>${pl(fl.length,'book')} need${fl.length>1?'':'s'} your decision</summary>${fl.map(b=>{const m=b.flag=='checkedition'?findMatch(b,b.id):null;return `<div class="flag"><p><b>${esc(b.title)}</b>${b.authors[0]?' · '+esc(b.authors[0]):''}: ${b.flag=='nomatch'?'no match on Google Books or Open Library, so details and cover are missing. Use Find match, keep it as it is, or remove it.':m?`looks like <b>${esc(m.x.title)}</b> already on your ${esc(SH[m.x.shelf])} shelf, but with a different ISBN. Is it the same book in another edition?`:'check the edition.'}</p>${b.flag=='nomatch'?`<button class="ib" data-act="find" data-e="${esc(b.id)}">Find match</button><button class="ib" data-act="keep" data-e="${esc(b.id)}">Keep</button>`:`${m?`<button class="ib" data-act="merge" data-e="${esc(b.id)}">Same book: merge</button>`:''}<button class="ib" data-act="keep" data-e="${esc(b.id)}">Different book</button>`}<button class="ib" data-act="remove" data-e="${esc(b.id)}">Remove</button></div>`}).join('')}`;$('flags').open=open}
+ if(fl.length){const open=$('flags').open;$('flags').innerHTML=`<summary>${pl(fl.length,'book')} need${fl.length>1?'':'s'} your decision</summary>${fl.some(b=>b.flag=='nomatch')?`<p class="kvs" style="margin:8px 0">Look up the books with no match again, with the latest matching rules. <button class="ib" id="lookAgain">Look again (${fl.filter(b=>b.flag=='nomatch').length})</button></p>`:''}${fl.map(b=>{const m=b.flag=='checkedition'?findMatch(b,b.id):null;return `<div class="flag"><p><b>${esc(b.title)}</b>${b.authors[0]?' · '+esc(b.authors[0]):''}: ${b.flag=='nomatch'?'no match on Google Books or Open Library, so details and cover are missing. Use Find match, keep it as it is, or remove it.':m?`looks like <b>${esc(m.x.title)}</b> already on your ${esc(SH[m.x.shelf])} shelf, but with a different ISBN. Is it the same book in another edition?`:'check the edition.'}</p>${b.flag=='nomatch'?`<button class="ib" data-act="find" data-e="${esc(b.id)}">Find match</button><button class="ib" data-act="keep" data-e="${esc(b.id)}">Keep</button>`:`${m?`<button class="ib" data-act="merge" data-e="${esc(b.id)}">Same book: merge</button>`:''}<button class="ib" data-act="keep" data-e="${esc(b.id)}">Different book</button>`}<button class="ib" data-act="remove" data-e="${esc(b.id)}">Remove</button></div>`}).join('')}`;$('flags').open=open}
  // filter chips
  const act=[];if(st.pick)act.push(['pick',st.pick.label]);if(st.year)act.push(['year','Finished in '+st.year]);st.months.forEach(m=>act.push(['m'+m,MONL[m]]));if(st.fmt)act.push(['fmt',FMT[st.fmt]]);if(st.hl)act.push(['hl','Has highlights']);if(st.fav)act.push(['fav','★ Favourites']);if(st.nt)act.push(['nt','With a note']);if(st.theme)act.push(['theme','Theme: '+st.theme]);if(st.cat)act.push(['cat',st.cat]);if(st.author)act.push(['author','Author: '+st.author]);if(st.q)act.push(['q','“'+st.q+'”']);
  $('active').innerHTML=act.map(([k,l])=>`<button class="chip" data-x="${k}">${esc(l)} ✕</button>`).join('');
@@ -1043,11 +1052,23 @@ async function commitPick(btn){
   toast(`Added to ${SH[s.shelf]}: ${b.title}${b.flag?' (check the edition)':''}`,()=>{change([{t:'del',id:b.id}]);toast('Undone')});
  }catch(e){btn.disabled=false;btn.textContent=`Add to ${SH[s.shelf]}`;$('pickErr').textContent="Couldn't add it: "+e.message}
 }
+// Looks up every unmatched book again; a book that now matches keeps its shelf, formats, reads, themes and notes (v1.0.14).
+async function lookAgain(btn){
+ const list=S.lib.filter(b=>b.flag=='nomatch');if(!list.length)return;btn.disabled=true;let found=0,n=0;
+ for(const x of list){btn.textContent=`Looking… ${++n} of ${list.length}`;
+  try{const b=await lookup({title:x.title,authors:x.authors,isbn:x.isbns[0]});if(b.flag=='nomatch')continue;
+   const keep=['id','shelf','formats','added','reads','favourite','notes','note','highlights','readwiseId','source','themes'];
+   const nb=Object.assign(b,Object.fromEntries(keep.map(k=>[k,copy(x)[k]])));nb.isbns=[...new Set([...x.isbns,...b.isbns])];
+   const m=findMatch(nb,nb.id);nb.flag=m&&m.sure?'checkedition':null;put(nb);found++;
+  }catch(e){}
+ }
+ toast(found?`Found ${pl(found,'match')}. Check ${found>1?'them':'it'} in your library.`:'Still no matches. Use Find match, Keep or Remove.');btn.disabled=false;
+}
 async function useMatch(i,btn){
  const r=ARES[i],x=addMode.book;if(!r||!x)return;btn.disabled=true;
  try{
   const b=await completeBook(copy(r));
-  const keep=['id','shelf','formats','added','reads','favourite','notes','highlights','readwiseId','source','themes'];
+  const keep=['id','shelf','formats','added','reads','favourite','notes','note','highlights','readwiseId','source','themes'];
   const nb=Object.assign(b,Object.fromEntries(keep.map(k=>[k,copy(x)[k]])));nb.isbns=[...new Set([...x.isbns,...b.isbns])];nb.flag=null;
   put(nb);setOverride(ovrKey({isbn:x.isbns[0],title:x.title,authors:x.authors}),{gb:b.googleId});
   $('addbox').classList.remove('on');toast('Matched: '+nb.title);if(openId==x.id)openDetail(x.id);
@@ -1449,7 +1470,7 @@ function boot(){
 }
 /* ---------- Self-update (as Screen Log v3.3) ----------
    Bump BUILD here AND in version.json on every deploy, in the same commit. */
-const BUILD='2026-12-13.11';
+const BUILD='2026-12-13.12';
 async function checkUpdate(){
  if(window.RT_TEST)return;
  try{
@@ -1560,6 +1581,7 @@ document.addEventListener('click',async e=>{
  if(d.rs!=null){saveReadEdit(+d.rs);return}
  if(d.rd!=null){removeRead(+d.rd);return}
  if(d.act){act(d.act,d.e);return}
+ if(t.id=='lookAgain'){lookAgain(t);return}
  if(d.ar!=null){addMode.mode=='find'?useMatch(+d.ar,t):showPick(+d.ar);return}
  if(d.ps){pickState.shelf=d.ps;pickState.draw();return}
  if(d.pfm){pickState.fmt=pickState.fmt==d.pfm?'':d.pfm;pickState.draw();return}
