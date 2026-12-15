@@ -559,7 +559,7 @@ function b64enc(str){const by=new TextEncoder().encode(str);let bin='';for(let i
 function b64dec(b){const bin=atob(b.replace(/\s/g,''));const by=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)by[i]=bin.charCodeAt(i);return new TextDecoder().decode(by)}
 
 let cfg=ls.get(K_CFG);
-const pref=Object.assign({view:'tile',theme:'',sort:'old'},ls.get(K_PREF)||{});
+const pref=Object.assign({view:'tile',theme:'',sort:'new'},ls.get(K_PREF)||{});if(pref.v!=2){pref.sort='new';pref.v=2}
 if(pref.theme)document.documentElement.dataset.theme=pref.theme;
 
 /* ---------- Book data: Google Books first, Open Library as fallback (spec 5) ---------- */
@@ -702,7 +702,13 @@ function applyOp(list,op){const i=list.findIndex(b=>b.id==(op.t=='put'?op.b.id:o
 function ovr(){return Object.assign({},DEFAULT_OVR,S.ovr)}
 /* Pending changes are stored as {t:'put',id} or {t:'del',id}; a replay takes the book from this device's
    current copy (older full-copy ops {t:'put',b} still work). This keeps big imports within browser storage. */
-function change(ops){for(const o of ops){applyOp(S.lib,o);S.pending.push(o.t=='put'?{t:'put',id:o.b.id}:{t:'del',id:o.id})}saveCache();rebuild();scheduleSave()}
+// v1.0.15: record when each format was added (fAdded) and when the book was added (addedAt), so the newest additions sort first.
+function stampAdds(b){const old=S.lib.find(x=>x.id==b.id),now=new Date().toISOString();
+ const when=!old&&b.added&&b.added<today()?b.added+'T00:00:00':now;
+ b.fAdded=Object.assign({},old&&old.fAdded,b.fAdded);
+ b.formats.forEach(f=>{if(!b.fAdded[f]&&!(old&&old.formats.includes(f)))b.fAdded[f]=old?now:when});
+ if(!b.addedAt)b.addedAt=old&&old.addedAt||(old?'':when)}
+function change(ops){for(const o of ops){if(o.t=='put')stampAdds(o.b);applyOp(S.lib,o);S.pending.push(o.t=='put'?{t:'put',id:o.b.id}:{t:'del',id:o.id})}saveCache();rebuild();scheduleSave()}
 function replay(list,ops,local){for(const o of ops){if(o.t=='del'){applyOp(list,o);continue}const b=o.b?o.b:local.find(x=>x.id==o.id);if(b)applyOp(list,{t:'put',b})}}
 const put=b=>change([{t:'put',b}]);
 function setOverride(key,val){S.ovr[key]=val;S.ovrDirty=true;saveCache();scheduleSave()}
@@ -811,13 +817,15 @@ function row(b){
  const when=b.shelf=='reading'&&cr?`since ${shortDate(cr.start)}`:fd&&(b.shelf=='read'||b.shelf=='dnf')?`${shortDate(fd)}${doneReads(b).find(r=>r.finish==fd).approx?' ≈':''}`:'';
  return `<button class="row" data-id="${esc(b.id)}"><div class="post">${cover(b)}</div><div><h4>${esc(b.title)}${b.favourite?`<span class="icn star" title="Favourite">${ICON_STAR}</span>`:''}${hasNote(b)?`<span class="icn pen" title="Has a note">${ICON_PEN}</span>`:''}${b.highlights?`<span class="icn" title="Has Readwise highlights">${ICON_HL}</span>`:''}</h4><p>${esc(b.authors.join(', '))}${b.published?' · '+esc(b.published):''}${b.formats.length?`<span class="rfm">${b.formats.map(f=>fi(f)).join('')}</span>`:''}</p></div><span class="d"><span class="pill ${b.shelf}">${esc(SH[b.shelf])}</span>${when?`<span>${esc(when)}</span>`:''}</span></button>`;
 }
+function addKey(b){if(st.fmt)return (b.fAdded&&b.fAdded[st.fmt])||b.added||'';return [b.added||'',b.addedAt||'',...Object.values(b.fAdded||{})].sort().pop()}
 function sorted(items){
  const t=(a,b)=>fold(a.title).localeCompare(fold(b.title));
+ const nw=(a,b)=>addKey(b).localeCompare(addKey(a))||t(a,b);
  const au=b=>fold(b.authors[0]||'').split(/\s+/).pop();
  if(st.shelf=='read'||st.shelf=='dnf')return items.map(b=>[b,fileDate(b)]).sort((a,b)=>b[1].localeCompare(a[1])||t(a[0],b[0])).map(x=>x[0]);
  if(st.shelf=='reading')return items.sort((a,b)=>((curRead(b)||{}).start||'').localeCompare((curRead(a)||{}).start||'')||t(a,b));
- if(st.shelf=='owned'){const s=pref.sort;return items.sort(s=='title'?t:s=='author'?(a,b)=>au(a).localeCompare(au(b))||t(a,b):s=='new'?(a,b)=>b.added.localeCompare(a.added)||t(a,b):(a,b)=>a.added.localeCompare(b.added)||t(a,b))}
- return items.sort((a,b)=>b.added.localeCompare(a.added)||t(a,b));
+ if(st.shelf=='owned'){const s=pref.sort;return items.sort(s=='title'?t:s=='author'?(a,b)=>au(a).localeCompare(au(b))||t(a,b):s=='new'?nw:(a,b)=>addKey(a).localeCompare(addKey(b))||t(a,b))}
+ return items.sort(nw);
 }
 function summary(){
  const Y=st.year||String(new Date().getFullYear());
@@ -856,7 +864,7 @@ function render(){
  $('fCount').textContent=act.length?`(${act.length})`:'';
  const items=sorted(S.lib.filter(b=>matches(b)));
  const total=st.shelf=='all'?S.lib.length:S.lib.filter(b=>b.shelf==st.shelf).length;
- $('shead').innerHTML=`<h3>${st.shelf=='all'?'All books':esc(SH[st.shelf])}</h3><span class="stat">${items.length!=total?`${items.length} of ${pl(total,'book')}`:pl(total,'book')}</span><span class="grow"></span>${st.shelf=='owned'?`<label class="stat" for="sortSel">Sort</label><select id="sortSel"><option value="old">Longest waiting first</option><option value="new">Newest added first</option><option value="title">Title</option><option value="author">Author</option></select>`:''}`;
+ $('shead').innerHTML=`<h3>${st.shelf=='all'?'All books':esc(SH[st.shelf])}</h3><span class="stat">${items.length!=total?`${items.length} of ${pl(total,'book')}`:pl(total,'book')}</span><span class="grow"></span>${st.shelf=='owned'?`<label class="stat" for="sortSel">Sort</label><select id="sortSel"><option value="new">Newest added first</option><option value="old">Longest waiting first</option><option value="title">Title</option><option value="author">Author</option></select>`:''}`;
  if(st.shelf=='owned')$('sortSel').value=pref.sort;
  if(pref.view=='notes'){renderJournal(items.sort((a,b)=>noteDate(b).localeCompare(noteDate(a))));return}
  if(!items.length){$('out').innerHTML=`<div class="status">${total?'Nothing on this shelf matches those filters.':'Nothing on this shelf yet.'}</div>`;render.more=false;return}
@@ -1470,7 +1478,7 @@ function boot(){
 }
 /* ---------- Self-update (as Screen Log v3.3) ----------
    Bump BUILD here AND in version.json on every deploy, in the same commit. */
-const BUILD='2026-12-13.12';
+const BUILD='2026-12-15.1';
 async function checkUpdate(){
  if(window.RT_TEST)return;
  try{
