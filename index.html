@@ -527,6 +527,13 @@ const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','De
 const MONL=['January','February','March','April','May','June','July','August','September','October','November','December'];
 const SH={want:'Want to read',owned:'Owned',reading:'Currently reading',read:'Read',dnf:"Didn't finish"};
 const SH_ORDER=['want','owned','reading','read','dnf'];
+// v1.0.16: an Owned book can also be on Want to read (b.want). Want to read is Ola's reading list.
+const onShelf=(b,s)=>s=='all'||b.shelf==s||(s=='want'&&b.shelf=='owned'&&!!b.want);
+const shelfOn=(shelf,want,s)=>shelf==s||(s=='want'&&shelf=='owned'&&!!want);
+const shelfLabel=(shelf,want)=>shelf=='owned'&&want?'Owned and Want to read':SH[shelf];
+// What a tap on a shelf chip does: Want to read toggles on and off an Owned book; Owned from Want to read keeps it on the list.
+function shelfTap(shelf,want,s){if(s=='want'&&shelf=='owned')return{shelf,want:!want};if(s=='owned'&&shelf=='want')return{shelf:'owned',want:true};if(s==shelf)return{shelf,want};return{shelf:s,want:false}}
+const pills=b=>`<span class="pill ${b.shelf}">${esc(SH[b.shelf])}</span>${b.shelf=='owned'&&b.want?`<span class="pill want">${esc(SH.want)}</span>`:''}`;
 const FMT={physical:'Physical',kindle:'Kindle',reader:'Reader',libby:'Libby',audiobook:'Audiobook'};
 const FMT_ORDER=Object.keys(FMT);
 const FMT_ICON={
@@ -777,7 +784,7 @@ let limit=150;
 function rebuild(){buildFilters();render();if(openId){if(S.lib.some(b=>b.id==openId))openDetail(openId,true);else closeDetail()}}
 function matches(b,o={}){
  if(st.pick&&!st.pick.ids.has(b.id))return false;
- if(!o.noShelf&&st.shelf!='all'&&b.shelf!=st.shelf)return false;
+ if(!o.noShelf&&!onShelf(b,st.shelf))return false;
  if(!o.noDate&&(st.year||st.months.size)){
   if(!doneReads(b).some(r=>(!st.year||r.finish.slice(0,4)==st.year)&&(!st.months.size||st.months.has(+r.finish.slice(5,7)-1))))return false;
  }
@@ -815,7 +822,7 @@ const tile=b=>`<button class="tile" data-id="${esc(b.id)}"><div class="post">${c
 function row(b){
  const fd=doneReads(b).map(r=>r.finish).sort().pop(),cr=curRead(b);
  const when=b.shelf=='reading'&&cr?`since ${shortDate(cr.start)}`:fd&&(b.shelf=='read'||b.shelf=='dnf')?`${shortDate(fd)}${doneReads(b).find(r=>r.finish==fd).approx?' ≈':''}`:'';
- return `<button class="row" data-id="${esc(b.id)}"><div class="post">${cover(b)}</div><div><h4>${esc(b.title)}${b.favourite?`<span class="icn star" title="Favourite">${ICON_STAR}</span>`:''}${hasNote(b)?`<span class="icn pen" title="Has a note">${ICON_PEN}</span>`:''}${b.highlights?`<span class="icn" title="Has Readwise highlights">${ICON_HL}</span>`:''}</h4><p>${esc(b.authors.join(', '))}${b.published?' · '+esc(b.published):''}${b.formats.length?`<span class="rfm">${b.formats.map(f=>fi(f)).join('')}</span>`:''}</p></div><span class="d"><span class="pill ${b.shelf}">${esc(SH[b.shelf])}</span>${when?`<span>${esc(when)}</span>`:''}</span></button>`;
+ return `<button class="row" data-id="${esc(b.id)}"><div class="post">${cover(b)}</div><div><h4>${esc(b.title)}${b.favourite?`<span class="icn star" title="Favourite">${ICON_STAR}</span>`:''}${hasNote(b)?`<span class="icn pen" title="Has a note">${ICON_PEN}</span>`:''}${b.highlights?`<span class="icn" title="Has Readwise highlights">${ICON_HL}</span>`:''}</h4><p>${esc(b.authors.join(', '))}${b.published?' · '+esc(b.published):''}${b.formats.length?`<span class="rfm">${b.formats.map(f=>fi(f)).join('')}</span>`:''}</p></div><span class="d">${pills(b)}${when?`<span>${esc(when)}</span>`:''}</span></button>`;
 }
 function addKey(b){if(st.fmt)return (b.fAdded&&b.fAdded[st.fmt])||b.added||'';return [b.added||'',b.addedAt||'',...Object.values(b.fAdded||{})].sort().pop()}
 function sorted(items){
@@ -849,7 +856,7 @@ function render(){
  [...$('fFav').children].forEach(b=>b.setAttribute('aria-pressed',String(st.fav)==String(b.dataset.fv=='1')));
  [...$('fNt').children].forEach(b=>b.setAttribute('aria-pressed',String(st.nt)==String(b.dataset.nt=='1')));
  const base=S.lib.filter(b=>matches(b,{noShelf:1}));
- $('shelves').innerHTML=[...SH_ORDER,'all'].map(s=>`<button class="shelf" data-sh="${s}" aria-pressed="${st.shelf==s}">${s=='all'?'All':esc(SH[s])}<b>${(s=='all'?base:base.filter(b=>b.shelf==s)).length}</b></button>`).join('');
+ $('shelves').innerHTML=[...SH_ORDER,'all'].map(s=>`<button class="shelf" data-sh="${s}" aria-pressed="${st.shelf==s}">${s=='all'?'All':esc(SH[s])}<b>${base.filter(b=>onShelf(b,s)).length}</b></button>`).join('');
  if(!S.lib.length){
   $('summary').innerHTML='';$('flags').hidden=true;$('active').innerHTML='';$('shead').innerHTML='';
   $('out').innerHTML=`<div class="empty"><h3>No books yet</h3><p class="kvs">Tap <b>+ Add</b> to search for a book and put it on a shelf.</p></div>`;render.more=false;return;
@@ -863,7 +870,7 @@ function render(){
  $('active').innerHTML=act.map(([k,l])=>`<button class="chip" data-x="${k}">${esc(l)} ✕</button>`).join('');
  $('fCount').textContent=act.length?`(${act.length})`:'';
  const items=sorted(S.lib.filter(b=>matches(b)));
- const total=st.shelf=='all'?S.lib.length:S.lib.filter(b=>b.shelf==st.shelf).length;
+ const total=S.lib.filter(b=>onShelf(b,st.shelf)).length;
  $('shead').innerHTML=`<h3>${st.shelf=='all'?'All books':esc(SH[st.shelf])}</h3><span class="stat">${items.length!=total?`${items.length} of ${pl(total,'book')}`:pl(total,'book')}</span><span class="grow"></span>${st.shelf=='owned'?`<label class="stat" for="sortSel">Sort</label><select id="sortSel"><option value="new">Newest added first</option><option value="old">Longest waiting first</option><option value="title">Title</option><option value="author">Author</option></select>`:''}`;
  if(st.shelf=='owned')$('sortSel').value=pref.sort;
  if(pref.view=='notes'){renderJournal(items.sort((a,b)=>noteDate(b).localeCompare(noteDate(a))));return}
@@ -898,7 +905,7 @@ function openDetail(id,keep){
  <div class="dtop"><div class="post">${cover(b)}</div><div><h2>${esc(b.title)}</h2>${b.subtitle?`<div class="ot">${esc(b.subtitle)}</div>`:'<div style="height:8px"></div>'}<div class="au">${b.authors.map(a=>`<button class="lnk" data-fa="${esc(a)}">${esc(a)}</button>`).join(', ')||'<span class="kvs">Author unknown</span>'}</div><div class="meta" style="margin-top:8px">${meta.map(m=>`<span>${esc(m)}</span>`).join('')}</div><p class="meta" style="margin-top:8px"><span>Added ${niceDate(b.added)}</span></p></div></div>
  <div class="dbody">
   ${hasNote(b)?`<div class="dsec"><h4>Your note</h4><div class="prose dnote">${md(b.note.text)}</div></div>`:''}
-  <div class="dsec"><h4>Shelf</h4><div class="shelfrow">${SH_ORDER.map(s=>`<button class="chip" data-ss="${s}" aria-pressed="${b.shelf==s}">${esc(SH[s])}</button>`).join('')}</div></div>
+  <div class="dsec"><h4>Shelf</h4><div class="shelfrow">${SH_ORDER.map(s=>`<button class="chip" data-ss="${s}" aria-pressed="${shelfOn(b.shelf,b.want,s)}">${esc(SH[s])}</button>`).join('')}</div></div>
   <div class="dsec"><h4>Reads</h4>${b.reads.length?`<ul class="reads">${order.map(([r,i])=>`<li><span class="what">${esc(readLine(r))}</span><button class="ib" data-re="${i}">Edit dates</button><button class="ib" data-rd="${i}">Remove</button>${editRead===i?editForm(r,i):''}</li>`).join('')}</ul>`:'<p class="kvs" style="margin:0">Not started. Move it to Currently reading when you start.</p>'}${canReread?`<div style="margin-top:8px"><button class="ib" data-act="reread" data-e="${esc(b.id)}">Start a reread</button></div>`:''}</div>
   <div class="dsec"><h4>Formats you have</h4><div class="fmtrow">${FMT_ORDER.map(f=>`<button class="chip" data-tf="${f}" aria-pressed="${b.formats.includes(f)}">${fi(f)} ${FMT[f]}</button>`).join('')}</div></div>
   <div class="dsec"><h4>Themes</h4><div class="themes">${b.themes.map(t=>`<span class="chip"><button class="lnk" data-fth="${esc(t)}">${esc(t)}</button><button class="lnk" data-rt="${esc(t)}" aria-label="Remove theme ${esc(t)}">✕</button></span>`).join('')}<input id="thIn" list="themeList" placeholder="Add a theme" autocomplete="off"><datalist id="themeList">${[...new Set(S.lib.flatMap(x=>x.themes))].sort().map(t=>`<option value="${esc(t)}">`).join('')}</datalist><button class="ib" id="thAdd" style="height:36px">Add</button></div></div>
@@ -938,11 +945,15 @@ async function moved(b,to){
   if(cur){if(!await ask('Stop this read?',`The read you started on ${niceDate(cur.start)} will be removed, because ${SH[to]} books have no read in progress.`,'Stop read'))return null;nb.reads=nb.reads.filter(r=>r!==cur)}
   if(to=='owned'&&!nb.formats.length){const f=await askFormat('Which format do you own?',`“${b.title}” is moving to Owned.`);if(!f)return null;nb.formats=[f]}
  }
- nb.shelf=to;return nb;
+ nb.shelf=to;
+ if(to=='owned'&&b.shelf=='want')nb.want=true;else delete nb.want;
+ return nb;
 }
 async function setShelf(id,to){
- const b=find(id);if(!b)return;const nb=await moved(b,to);if(!nb)return;
- put(nb);toast(to=='read'?`Marked as read today. Use Edit dates if it was another day.`:to=='dnf'?`Marked as didn't finish today.`:to=='reading'?`Started today: ${b.title}`:`Moved to ${SH[to]}`);
+ const b=find(id);if(!b)return;
+ if(to=='want'&&b.shelf=='owned'){const nb=copy(b);if(b.want)delete nb.want;else nb.want=true;put(nb);toast(b.want?'Off Want to read. Still on Owned.':'On Want to read. Still on Owned.');return}
+ const nb=await moved(b,to);if(!nb)return;
+ put(nb);toast(nb.want?'Moved to Owned. Still on Want to read.':to=='read'?`Marked as read today. Use Edit dates if it was another day.`:to=='dnf'?`Marked as didn't finish today.`:to=='reading'?`Started today: ${b.title}`:`Moved to ${SH[to]}`);
 }
 
 /* ---------- Actions ---------- */
@@ -951,7 +962,7 @@ async function act(kind,id){
  if(kind=='fav'){put({...copy(b),favourite:!b.favourite});toast(b.favourite?'Removed from favourites':'Added to favourites');return}
  if(kind=='hl'){put({...copy(b),highlights:!b.highlights});toast(b.highlights?'Highlights flag removed':'Marked as having Readwise highlights');return}
  if(kind=='reread'){
-  const nb=copy(b);nb.reads.push({start:today(),finish:null,status:'reading',approx:false});nb.shelf='reading';put(nb);toast('Reread started today');return;
+  const nb=copy(b);nb.reads.push({start:today(),finish:null,status:'reading',approx:false});nb.shelf='reading';delete nb.want;put(nb);toast('Reread started today');return;
  }
  if(kind=='keep'){const nb=copy(b);nb.flag=null;put(nb);toast('Kept: '+b.title);return}
  if(kind=='merge'){const m=findMatch(b,b.id);if(!m)return;const merged=mergeInto(m.x,b);merged.flag=null;change([{t:'put',b:merged},{t:'del',id:b.id}]);if(openId==b.id)openDetail(merged.id);toast(`Merged into “${m.x.title}”`);return}
@@ -1028,14 +1039,14 @@ function drawResults(note){
   $('ares').innerHTML=(note?`<p class="hint" style="margin:0 0 6px">${note}</p>`:'')+ARES.map((b,i)=>{const m=addMode.mode=='add'?findMatch(b):null;return `<div class="res"><div class="post">${b.cover?`<img src="${esc(b.cover)}" alt="" referrerpolicy="no-referrer">`:''}</div><div><h4>${esc(b.title)}${b.subtitle?`: <span style="font-weight:500">${esc(b.subtitle)}</span>`:''}</h4><p>${esc(b.authors.join(', '))}${b.published?' · '+esc(b.published):''}${b.publisher?' · '+esc(b.publisher):''}</p>${m&&m.sure?`<p class="have">On your ${esc(SH[m.x.shelf])} shelf${m.x.formats.length?' · '+m.x.formats.map(f=>FMT[f]).join(', '):''}</p>`:''}</div><button class="ib log" data-ar="${i}">${addMode.mode=='find'?'Use':'Choose'}</button></div>`}).join('')||'<p class="kvs">No results. Try the title and author, or the ISBN.</p>';
 }
 function showPick(i){
- const b=ARES[i];if(!b)return;pickState={i,shelf:'want',fmt:''};
+ const b=ARES[i];if(!b)return;pickState={i,shelf:'want',fmt:'',want:false};
  const m=findMatch(b);
  $('addSearch').hidden=true;$('addPick').hidden=false;
  const draw=()=>{const s=pickState;$('addPick').innerHTML=`<div class="pick"><div class="post">${cover(b)}</div><div><h3>${esc(b.title)}</h3><p class="kvs" style="margin:0">${esc(b.authors.join(', '))}${b.published?' · '+esc(b.published):''}</p>${m&&m.sure?`<p class="have" style="margin:6px 0 0">Already on your ${esc(SH[m.x.shelf])} shelf${m.x.formats.length?' as '+m.x.formats.map(f=>FMT[f]).join(', '):''}. Adding it again adds the format to that book.</p>`:''}
-  <span class="fl">Shelf</span><div class="shelfrow">${SH_ORDER.map(sh=>`<button class="chip" data-ps="${sh}" aria-pressed="${s.shelf==sh}">${esc(SH[sh])}</button>`).join('')}</div>
+  <span class="fl">Shelf</span><div class="shelfrow">${SH_ORDER.map(sh=>`<button class="chip" data-ps="${sh}" aria-pressed="${shelfOn(s.shelf,s.want,sh)}">${esc(SH[sh])}</button>`).join('')}</div>
   <span class="fl">Format ${s.shelf=='owned'?'':'<span style="font-weight:400">(optional)</span>'}</span><div class="fmtrow">${FMT_ORDER.map(f=>`<button class="chip" data-pfm="${f}" aria-pressed="${s.fmt==f}">${fi(f)} ${FMT[f]}</button>`).join('')}</div>
   <div class="err" id="pickErr"></div>
-  <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="ib primary" id="pickGo">Add to ${esc(SH[s.shelf])}</button><button class="ib" id="pickBack">Back to results</button></div></div></div>`};
+  <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="ib primary" id="pickGo">Add to ${esc(shelfLabel(s.shelf,s.want))}</button><button class="ib" id="pickBack">Back to results</button></div></div></div>`};
  pickState.draw=draw;draw();
 }
 async function commitPick(btn){
@@ -1043,7 +1054,7 @@ async function commitPick(btn){
  if(s.shelf=='owned'&&!s.fmt){$('pickErr').textContent='Choose the format you own.';return}
  btn.disabled=true;btn.textContent='Adding…';
  try{
-  const b=await completeBook(copy(r));b.id=makeId(b);b.source='search';b.added=today();b.shelf=s.shelf;b.formats=s.fmt?[s.fmt]:[];
+  const b=await completeBook(copy(r));b.id=makeId(b);b.source='search';b.added=today();b.shelf=s.shelf;if(s.shelf=='owned'&&s.want)b.want=true;b.formats=s.fmt?[s.fmt]:[];
   const t=today();
   if(s.shelf=='reading')b.reads=[{start:t,finish:null,status:'reading',approx:false}];
   if(s.shelf=='read'||s.shelf=='dnf')b.reads=[{start:t,finish:t,status:s.shelf,approx:false}];
@@ -1051,21 +1062,21 @@ async function commitPick(btn){
   if(m&&m.sure){
    const x=m.x;const newFmt=s.fmt&&!x.formats.includes(s.fmt);
    if(!newFmt){$('addbox').classList.remove('on');openDetail(x.id);toast(`Already on your ${SH[x.shelf]} shelf`);return}
-   if(!await ask('Already in your library',`You already have “${x.title}”${x.formats.length?' as '+x.formats.map(f=>FMT[f]).join(', '):''}. Add ${FMT[s.fmt]}?`,`Add ${FMT[s.fmt]}`)){btn.disabled=false;btn.textContent=`Add to ${SH[s.shelf]}`;return}
+   if(!await ask('Already in your library',`You already have “${x.title}”${x.formats.length?' as '+x.formats.map(f=>FMT[f]).join(', '):''}. Add ${FMT[s.fmt]}?`,`Add ${FMT[s.fmt]}`)){btn.disabled=false;btn.textContent=`Add to ${shelfLabel(s.shelf,s.want)}`;return}
    const merged=mergeInto(x,{...b,reads:[]});put(merged);$('addbox').classList.remove('on');openDetail(x.id);toast(`${FMT[s.fmt]} added to “${x.title}”`);return;
   }
   if(m)b.flag='checkedition';
   if(S.lib.some(x=>x.id==b.id))b.id+='_'+Date.now().toString(36);
   put(b);$('addbox').classList.remove('on');st.shelf=s.shelf;limit=150;render();
-  toast(`Added to ${SH[s.shelf]}: ${b.title}${b.flag?' (check the edition)':''}`,()=>{change([{t:'del',id:b.id}]);toast('Undone')});
- }catch(e){btn.disabled=false;btn.textContent=`Add to ${SH[s.shelf]}`;$('pickErr').textContent="Couldn't add it: "+e.message}
+  toast(`Added to ${shelfLabel(s.shelf,s.want)}: ${b.title}${b.flag?' (check the edition)':''}`,()=>{change([{t:'del',id:b.id}]);toast('Undone')});
+ }catch(e){btn.disabled=false;btn.textContent=`Add to ${shelfLabel(s.shelf,s.want)}`;$('pickErr').textContent="Couldn't add it: "+e.message}
 }
 // Looks up every unmatched book again; a book that now matches keeps its shelf, formats, reads, themes and notes (v1.0.14).
 async function lookAgain(btn){
  const list=S.lib.filter(b=>b.flag=='nomatch');if(!list.length)return;btn.disabled=true;let found=0,n=0;
  for(const x of list){btn.textContent=`Looking… ${++n} of ${list.length}`;
   try{const b=await lookup({title:x.title,authors:x.authors,isbn:x.isbns[0]});if(b.flag=='nomatch')continue;
-   const keep=['id','shelf','formats','added','reads','favourite','notes','note','highlights','readwiseId','source','themes'];
+   const keep=['id','shelf','want','formats','added','reads','favourite','notes','note','highlights','readwiseId','source','themes'];
    const nb=Object.assign(b,Object.fromEntries(keep.map(k=>[k,copy(x)[k]])));nb.isbns=[...new Set([...x.isbns,...b.isbns])];
    const m=findMatch(nb,nb.id);nb.flag=m&&m.sure?'checkedition':null;put(nb);found++;
   }catch(e){}
@@ -1076,7 +1087,7 @@ async function useMatch(i,btn){
  const r=ARES[i],x=addMode.book;if(!r||!x)return;btn.disabled=true;
  try{
   const b=await completeBook(copy(r));
-  const keep=['id','shelf','formats','added','reads','favourite','notes','note','highlights','readwiseId','source','themes'];
+  const keep=['id','shelf','want','formats','added','reads','favourite','notes','note','highlights','readwiseId','source','themes'];
   const nb=Object.assign(b,Object.fromEntries(keep.map(k=>[k,copy(x)[k]])));nb.isbns=[...new Set([...x.isbns,...b.isbns])];nb.flag=null;
   put(nb);setOverride(ovrKey({isbn:x.isbns[0],title:x.title,authors:x.authors}),{gb:b.googleId});
   $('addbox').classList.remove('on');toast('Matched: '+nb.title);if(openId==x.id)openDetail(x.id);
@@ -1231,7 +1242,7 @@ async function lookIsbn(isbn){
 }
 function openCard(b){
  const m=findMatch(b);
- SC={b,shelf:'owned',fmt:'physical',m:m&&m.sure?m.x:null,unsure:m&&!m.sure?m.x:null};
+ SC={b,shelf:'owned',want:false,fmt:'physical',m:m&&m.sure?m.x:null,unsure:m&&!m.sure?m.x:null};
  sStat('');drawCard();$('scard').scrollIntoView({behavior:'smooth',block:'nearest'});
 }
 function drawCard(){
@@ -1240,18 +1251,18 @@ function drawCard(){
  const already=m&&m.formats.includes(SC.fmt);
  $('scard').innerHTML=`<div class="scard"><div class="pick"><div class="post">${cover(b)}</div><div><h3>${esc(b.title)}</h3><p class="kvs" style="margin:0">${esc(b.authors.join(', '))}${b.published?' · '+esc(b.published):''}</p>
  ${m?`<p class="have">${already?`Already in your library as ${esc(FMT[SC.fmt])}.`:`You already have this${ownedAs?' on '+esc(ownedAs):''}. Add ${esc(FMT[SC.fmt].toLowerCase())}?`}</p>`:SC.unsure?`<p class="have">Similar to “${esc(SC.unsure.title)}” in your library (different edition). It will be added and flagged for you to check.</p>`:''}</div></div>
- ${m?'':`<span class="fl">Shelf</span><div class="shelfrow">${SH_ORDER.map(sh=>`<button class="chip" data-sps="${sh}" aria-pressed="${SC.shelf==sh}">${esc(SH[sh])}</button>`).join('')}</div>`}
+ ${m?'':`<span class="fl">Shelf</span><div class="shelfrow">${SH_ORDER.map(sh=>`<button class="chip" data-sps="${sh}" aria-pressed="${shelfOn(SC.shelf,SC.want,sh)}">${esc(SH[sh])}</button>`).join('')}</div>`}
  <span class="fl">Format</span><div class="fmtrow">${FMT_ORDER.map(f=>`<button class="chip" data-spf="${f}" aria-pressed="${SC.fmt==f}">${fi(f)} ${FMT[f]}</button>`).join('')}</div>
  <div class="sbtns" style="margin-top:14px"><button class="ib primary" id="scOk" ${already?'disabled':''}>${m?`Add ${esc(FMT[SC.fmt].toLowerCase())}`:'Add to batch'}</button><button class="ib" id="scSkip">Skip</button></div></div>`;
 }
 function addToBatch(){
  const s=SC;if(!s)return;
- BATCH.push({b:s.b,shelf:s.shelf,fmt:s.fmt,into:s.m?s.m.id:null,unsure:!!s.unsure,at:Date.now()});ls.set(K_BATCH,BATCH);
+ BATCH.push({b:s.b,shelf:s.shelf,want:s.shelf=='owned'&&!!s.want,fmt:s.fmt,into:s.m?s.m.id:null,unsure:!!s.unsure,at:Date.now()});ls.set(K_BATCH,BATCH);
  SC=null;drawCard();drawBatch();sStat(`Added to the batch (${BATCH.length}). Scan the next book.`);
 }
 function drawBatch(){
  if(!BATCH.length){$('sBatch').innerHTML='';return}
- $('sBatch').innerHTML=`<h3>This batch <span class="kvs" style="margin:0">${pl(BATCH.length,'book')}</span></h3>${BATCH.map((x,i)=>`<div class="bitem"><div class="post">${cover(x.b)}</div><div><b>${esc(x.b.title)}</b><span>${x.into?`Add ${esc(FMT[x.fmt])} to your copy`:`${esc(SH[x.shelf])} · ${esc(FMT[x.fmt])}`}</span></div><button class="ib" data-sbx="${i}" aria-label="Remove ${esc(x.b.title)} from the batch" style="height:36px">✕</button></div>`).join('')}
+ $('sBatch').innerHTML=`<h3>This batch <span class="kvs" style="margin:0">${pl(BATCH.length,'book')}</span></h3>${BATCH.map((x,i)=>`<div class="bitem"><div class="post">${cover(x.b)}</div><div><b>${esc(x.b.title)}</b><span>${x.into?`Add ${esc(FMT[x.fmt])} to your copy`:`${esc(shelfLabel(x.shelf,x.want))} · ${esc(FMT[x.fmt])}`}</span></div><button class="ib" data-sbx="${i}" aria-label="Remove ${esc(x.b.title)} from the batch" style="height:36px">✕</button></div>`).join('')}
  <div class="sbtns" style="margin-top:14px"><button class="ib primary" id="sSave">Save batch (${BATCH.length})</button></div><p class="hint">Saved books go to GitHub through the usual sync. Until you save, this batch stays on this phone.</p>`;
 }
 async function saveBatch(btn){
@@ -1259,7 +1270,7 @@ async function saveBatch(btn){
  const ops=[],t=today(),added=[];let fmts=0;
  for(const x of BATCH){
   if(x.into){const e=S.lib.find(b=>b.id==x.into)||(ops.find(o=>o.b&&o.b.id==x.into)||{}).b;if(e){const mm=mergeInto(e,{...x.b,formats:[x.fmt],reads:[],themes:[]});const i=ops.findIndex(o=>o.b&&o.b.id==mm.id);if(i>=0)ops[i]={t:'put',b:mm};else ops.push({t:'put',b:mm});fmts++;continue}}
-  const b=await completeBook(copy(x.b));b.id=makeId(b);b.source='scan';b.added=t;b.shelf=x.shelf;b.formats=[x.fmt];b.reads=[];
+  const b=await completeBook(copy(x.b));b.id=makeId(b);b.source='scan';b.added=t;b.shelf=x.shelf;if(x.shelf=='owned'&&x.want)b.want=true;b.formats=[x.fmt];b.reads=[];
   if(x.shelf=='reading')b.reads=[{start:t,finish:null,status:'reading',approx:false}];
   if(x.shelf=='read'||x.shelf=='dnf')b.reads=[{start:t,finish:t,status:x.shelf,approx:false}];
   const m=findMatch(b,null,[...S.lib,...added]);if(m&&m.sure){const mm=mergeInto(m.x,b);ops.push({t:'put',b:mm});fmts++;continue}
@@ -1347,7 +1358,7 @@ const sameAuthor=(a,name)=>fold(a).trim()==fold(name).trim()||(normA([a])==normA
 async function openAuthor(name){
  closeDetail();const mine=S.lib.filter(b=>b.authors.some(a=>sameAuthor(a,name)));
  AUTH={name,others:[]};$('authTitle').textContent=name;
- $('authMine').innerHTML=`<h3 style="margin:0 0 8px;font-size:16px">On your shelves <span class="kvs">${pl(mine.length,'book')}</span></h3>${mine.map(b=>`<div class="ares"><div class="post">${cover(b)}</div><div><h4>${esc(b.title)}</h4><p><span class="pill ${b.shelf}">${esc(SH[b.shelf])}</span> ${b.formats.map(f=>FMT[f]).join(', ')}${b.published?' · '+esc(b.published):''}</p></div><button class="ib" data-id="${esc(b.id)}">Open</button></div>`).join('')}<div style="margin-top:10px"><button class="ib" id="authFilter">Show them in the library</button></div>`;
+ $('authMine').innerHTML=`<h3 style="margin:0 0 8px;font-size:16px">On your shelves <span class="kvs">${pl(mine.length,'book')}</span></h3>${mine.map(b=>`<div class="ares"><div class="post">${cover(b)}</div><div><h4>${esc(b.title)}</h4><p>${pills(b)} ${b.formats.map(f=>FMT[f]).join(', ')}${b.published?' · '+esc(b.published):''}</p></div><button class="ib" data-id="${esc(b.id)}">Open</button></div>`).join('')}<div style="margin-top:10px"><button class="ib" id="authFilter">Show them in the library</button></div>`;
  $('authOther').innerHTML='<p class="kvs">Looking on Open Library…</p>';$('authbox').classList.add('on');
  try{
   let key=null;const one=mine.find(b=>b.authors.length==1&&b.olAuthorKeys&&b.olAuthorKeys.length==1);if(one)key=one.olAuthorKeys[0];
@@ -1478,7 +1489,7 @@ function boot(){
 }
 /* ---------- Self-update (as Screen Log v3.3) ----------
    Bump BUILD here AND in version.json on every deploy, in the same commit. */
-const BUILD='2026-12-15.1';
+const BUILD='2026-12-16.1';
 async function checkUpdate(){
  if(window.RT_TEST)return;
  try{
@@ -1591,11 +1602,11 @@ document.addEventListener('click',async e=>{
  if(d.act){act(d.act,d.e);return}
  if(t.id=='lookAgain'){lookAgain(t);return}
  if(d.ar!=null){addMode.mode=='find'?useMatch(+d.ar,t):showPick(+d.ar);return}
- if(d.ps){pickState.shelf=d.ps;pickState.draw();return}
+ if(d.ps){Object.assign(pickState,shelfTap(pickState.shelf,pickState.want,d.ps));pickState.draw();return}
  if(d.pfm){pickState.fmt=pickState.fmt==d.pfm?'':d.pfm;pickState.draw();return}
  if(t.id=='pickGo'){commitPick(t);return}
  if(t.id=='pickBack'){$('addPick').hidden=true;$('addSearch').hidden=false;return}
- if(d.sps){SC.shelf=d.sps;drawCard();return}
+ if(d.sps){Object.assign(SC,shelfTap(SC.shelf,SC.want,d.sps));drawCard();return}
  if(d.spf){SC.fmt=d.spf;drawCard();return}
  if(d.sbx!=null){BATCH.splice(+d.sbx,1);ls.set(K_BATCH,BATCH);drawBatch();return}
  if(d.sr!=null){if(SC){sStat('Add or skip the book on screen first.');return}const b=ARES[+d.sr];if(b){$('sRes').innerHTML='';completeBook(copy(b)).then(openCard)}return}
