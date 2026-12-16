@@ -1,6 +1,6 @@
 # Read Tracker
 
-A personal book tracker, replacing Goodreads. Every book sits on one of five shelves (Want to read, Owned, Currently reading, Read, Didn't finish), with formats, themes, reading dates and rereads, plus filters and a monthly view of books finished. Books are added from a Google Books search, with Open Library as a fallback.
+A personal book tracker, replacing Goodreads. Every book sits on one of five shelves (Want to read, Owned, Currently reading, Read, Didn't finish), and an owned book can also be on Want to read, with formats, themes, reading dates and rereads, plus filters and a monthly view of books finished. Books are added from a Google Books search, with Open Library as a fallback.
 
 This repo holds **only the app**: one `index.html`, a manifest, icons and `version.json`. It contains no reading data, no keys and no tokens.
 
