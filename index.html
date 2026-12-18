@@ -340,6 +340,11 @@ details.more2 summary{cursor:pointer;font-weight:600;font-size:14px;margin:16px 
 .edrow{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .edlink{display:flex;gap:8px}.edlink input{flex:1}
 .field textarea{width:100%;border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:10px 12px;font:16px/1.5 Inter,system-ui,sans-serif;resize:vertical}
+.reason{white-space:pre-wrap;overflow-wrap:anywhere;border-left:3px solid var(--acc);padding:2px 0 2px 13px;font-size:16px;line-height:1.55;margin:8px 0 12px}
+.whyField{margin:14px 0}.whyField label{display:block;font-weight:600;font-size:14px;margin-bottom:6px}
+.whyField small{color:var(--mute);font-weight:400}
+#intentPanel{scroll-margin-top:18px}#intentPanel .lnk{min-height:32px}
+#intentBox{z-index:71}#confirmbox{z-index:72}
 @media(max-width:560px){.edgrid{grid-template-columns:1fr}.edgrid>div:first-child{display:grid;grid-template-columns:100px 1fr;gap:12px;align-items:start}.edcv{margin-top:0}}
 /* notes: journal + writer share one look */
 .jtools{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:4px 0 6px;max-width:720px;margin-inline:auto}
@@ -486,6 +491,15 @@ details.more2 summary{cursor:pointer;font-weight:600;font-size:14px;margin:16px 
  </div>
 </div>
 
+<div class="modal" id="intentBox" role="dialog" aria-modal="true" aria-labelledby="intentTitle">
+ <div class="mb" style="width:min(470px,100%)">
+ <h2 id="intentTitle" style="margin:0 0 6px;font-size:20px">Reading intention</h2>
+ <p class="kvs" id="intentBook"></p>
+ <div class="field whyField"><label for="intentText">Why do I want to read this?</label>
+ <textarea id="intentText" rows="4" placeholder="What drew you to this book?"></textarea></div>
+ <div class="shelfrow" style="justify-content:flex-end"><button class="lnk" id="intentRemove" style="margin-right:auto" hidden>Remove</button><button class="ib" id="intentCancel">Cancel</button><button class="ib primary" id="intentSave">Save</button></div>
+ </div>
+</div>
 <div class="modal" id="confirmbox" role="alertdialog" aria-modal="true" aria-labelledby="cTitle">
  <div class="mb" style="width:min(440px,100%)">
   <h2 id="cTitle" style="margin:0 0 8px;font-size:20px"></h2>
@@ -496,7 +510,7 @@ details.more2 summary{cursor:pointer;font-weight:600;font-size:14px;margin:16px 
 <div class="writer" id="writer" hidden role="dialog" aria-modal="true" aria-labelledby="wTitle">
  <div class="wbar"><button class="ib primary" id="wDone">Done</button><span class="grow"></span><span class="kvs" id="wStat"></span><span class="kvs" id="wCount">0 words</span></div>
  <div class="wstrip" id="wStrip"></div>
- <div class="wcol"><h1 id="wTitle"></h1><p class="jmeta" id="wMeta"></p>
+ <div class="wcol"><h1 id="wTitle"></h1><p class="jmeta" id="wMeta"></p><div id="wWhy" hidden><strong>Reading intention</strong><p class="reason" id="wReason"></p></div>
   <textarea id="wText" placeholder="Write about it…" aria-label="Note"></textarea>
   <p class="hint">Blank line for a new paragraph · *italics* · **bold** · start a line with &gt; for a quote</p>
  </div>
@@ -551,7 +565,44 @@ function shelfTap(p,s){
   else p.want=!p.want;
  }else{if(p.shelf=='owned'&&!p.fmt&&p.owned==null)p.owned=true;p.shelf=s;p.want=false}
 }
+const intention=b=>typeof b?.intention=='string'?b.intention.trim():'';
+function withIntention(b,value){
+ const updated={...b};
+ if(value.trim())updated.intention=value.trim();else delete updated.intention;
+ return updated;
+}
+function whyField(p,where){
+ return `<div class="field whyField"><label for="${where}Why">Why do I want to read this? <small>(optional)</small></label><textarea id="${where}Why" rows="2" data-why="${where}" placeholder="What drew you to this book?">${esc(p.intention||'')}</textarea></div>`;
+}
+function whyPanel(b){
+ const reason=intention(b);
+ return `<div id="intentPanel" class="dsec">${reason?`<h4>Reading intention</h4><p class="reason">${esc(reason)}</p>`:''}<button class="lnk" id="intentEdit">${reason?'Edit intention':'+ Add reading intention'}</button>${reason&&b.shelf=='read'?` · <button class="lnk" data-wr="${esc(b.id)}">${hasNote(b)?'Revisit your note':'Reflect in a note'}</button>`:''}</div>`;
+}
+function revealIntention(){
+ $('intentPanel')?.scrollIntoView({block:'nearest'});
+}
+let intentDraft=null;
+function editIntention(b,value=intention(b)){
+ intentDraft={id:b.id,original:intention(b)};
+ $('intentRemove').hidden=!intentDraft.original;$('intentBook').textContent=b.title;$('intentText').value=value;
+ $('intentBox').classList.add('on');$('intentText').focus();
+}
+function closeIntention(){
+ $('intentBox').classList.remove('on');intentDraft=null;$('intentText').value='';
+ $('intentEdit')?.focus();
+}
+async function saveIntention(remove=false){
+ const draft=intentDraft;if(!draft)return;
+ const value=remove?'':$('intentText').value.trim();
+ if(!value&&draft.original&&!await ask('Remove reading intention?','Your notes and reading history will stay.','Remove intention'))return;
+ const b=find(draft.id);
+ if(!b||intention(b)!==draft.original){toast('The book changed. Copy your text and reopen it.');return}
+ closeIntention();
+ if(value!==draft.original)put(withIntention(b,value));
+ revealIntention();
+}
 function applyPick(b,p){
+ if(intention(p))b.intention=intention(p);
  b.shelf=p.shelf=='owned'?'unread':p.shelf;
  if(wanted(p)&&b.shelf!='want')b.want=true;else delete b.want;
  if(p.owned!=null||(!p.fmt&&p.shelf=='owned'))ownership(b,pickOwned(p));
@@ -704,6 +755,7 @@ function mergeInto(x,b){
  m.reads=[...m.reads,...b.reads].sort((p,q)=>(p.start||p.finish||'').localeCompare(q.start||q.finish||''));
  m.highlights=m.highlights||b.highlights;m.readwiseId=m.readwiseId||b.readwiseId;m.favourite=m.favourite||b.favourite;
  if(b.notes&&!m.notes)m.notes=b.notes;
+ if(intention(b)&&intention(m)!==intention(b))m.intention=[intention(m),intention(b)].filter(Boolean).join('\n\n');
  for(const k of ['googleId','olWork','cover','synopsis','publisher','pages'])if(!m[k]&&b[k])m[k]=b[k];
  if(!m.olAuthorKeys.length)m.olAuthorKeys=b.olAuthorKeys;
  if(b.added&&b.added<m.added)m.added=b.added;
@@ -938,6 +990,7 @@ function openDetail(id,keep){
  $('drawer').innerHTML=`<button class="ib close" id="dclose" aria-label="Close">✕</button>
  <div class="dtop"><div class="post">${cover(b)}</div><div><h2>${esc(b.title)}</h2>${b.subtitle?`<div class="ot">${esc(b.subtitle)}</div>`:'<div style="height:8px"></div>'}<div class="au">${b.authors.map(a=>`<button class="lnk" data-fa="${esc(a)}">${esc(a)}</button>`).join(', ')||'<span class="kvs">Author unknown</span>'}</div><div class="meta" style="margin-top:8px">${meta.map(m=>`<span>${esc(m)}</span>`).join('')}</div><p class="meta" style="margin-top:8px"><span>Added ${niceDate(b.added)}</span></p></div></div>
  <div class="dbody">
+  ${whyPanel(b)}
   ${hasNote(b)?`<div class="dsec"><h4>Your note</h4><div class="prose dnote">${md(b.note.text)}</div></div>`:''}
   <div class="dsec"><h4>Shelf</h4><div class="shelfrow">${SH_ORDER.map(s=>`<button class="chip" data-ss="${s}" aria-pressed="${onShelf(b,s)}">${esc(SH[s])}</button>`).join('')}</div><p class="hint">Tap a selected reading status again to review and remove the latest entry.</p>
   <div class="shelfrow">${!owns(b)?`<button class="chip" data-history="never" aria-pressed="${!b.former}">Never owned</button><button class="chip" data-history="former" aria-pressed="${!!b.former}">Previously owned</button>`:''}</div>
@@ -987,6 +1040,7 @@ function saveStatus(before,next,message){
  if(!sameValue(find(before.id),before)){toast('Book changed. Please try again.');return}
  reconcileProgress(next);
  editRead=null;put(next);
+ if(openId===next.id&&((!wanted(before)&&wanted(next))||(intention(next)&&before.shelf!==next.shelf&&['reading','read'].includes(next.shelf))))revealIntention();
  const after=copy(next);
  // Restore just the fields changed by this action, including automatic format timestamps.
  const keys=[...new Set([...Object.keys(before),...Object.keys(after)])].filter(k=>!sameValue(before[k],after[k]));
@@ -1140,6 +1194,7 @@ function showPick(i){
  const draw=()=>{const s=pickState;$('addPick').innerHTML=`<div class="pick"><div class="post">${cover(b)}</div><div><h3>${esc(b.title)}</h3><p class="kvs" style="margin:0">${esc(b.authors.join(', '))}${b.published?' · '+esc(b.published):''}</p>${m&&m.sure?`<p class="have" style="margin:6px 0 0">Already on your ${esc(SH[m.x.shelf])} shelf${m.x.formats.length?' as '+m.x.formats.map(f=>FMT[f]).join(', '):''}. Adding it again adds the format to that book.</p>`:''}
   <span class="fl">Shelf</span><div class="shelfrow">${SH_ORDER.map(sh=>`<button class="chip" data-ps="${sh}" aria-pressed="${pickOn(s,sh)}">${esc(SH[sh])}</button>`).join('')}</div>
   <span class="fl">Format ${pickOwned(s)?'':'<span style="font-weight:400">(optional)</span>'}</span><div class="fmtrow">${FMT_ORDER.map(f=>`<button class="chip" data-pfm="${f}" aria-pressed="${s.fmt==f}">${fi(f)} ${FMT[f]}</button>`).join('')}</div>
+  ${m&&m.sure?'':whyField(s,'add')}
   <p class="hint">${s.fmt=='audiobook'?'Select Owned if purchased.':s.fmt=='physical'?'Switch off Owned for a borrowed copy.':'Tap Owned to override the format default.'}</p><div class="err" id="pickErr"></div>
   <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="ib primary" id="pickGo">Add to ${esc(shelfLabel(s))}</button><button class="ib" id="pickBack">Back to results</button></div></div></div>`};
  pickState.draw=draw;draw();
@@ -1156,7 +1211,7 @@ async function commitPick(btn){
   const m=findMatch(b);
   if(m&&m.sure){
    const x=m.x;const newFmt=s.fmt&&!x.formats.includes(s.fmt);
-   if(!newFmt){$('addbox').classList.remove('on');openDetail(x.id);toast(`Already on your ${SH[x.shelf]} shelf`);return}
+   if(!newFmt){$('addbox').classList.remove('on');openDetail(x.id);if(intention(b))editIntention(x,[intention(x),intention(b)].filter(Boolean).join('\n\n'));toast(`Already on your ${SH[x.shelf]} shelf`);return}
    if(!await ask('Already in your library',`You already have “${x.title}”${x.formats.length?' as '+x.formats.map(f=>FMT[f]).join(', '):''}. Add ${FMT[s.fmt]}?`,`Add ${FMT[s.fmt]}`)){btn.disabled=false;btn.textContent=`Add to ${shelfLabel(s)}`;return}
    const merged=mergeInto(x,{...b,reads:[]});put(merged);$('addbox').classList.remove('on');openDetail(x.id);toast(`${FMT[s.fmt]} added to “${x.title}”`);return;
   }
@@ -1171,7 +1226,7 @@ async function lookAgain(btn){
  const list=S.lib.filter(b=>b.flag=='nomatch');if(!list.length)return;btn.disabled=true;let found=0,n=0;
  for(const x of list){btn.textContent=`Looking… ${++n} of ${list.length}`;
   try{const b=await lookup({title:x.title,authors:x.authors,isbn:x.isbns[0]});if(b.flag=='nomatch')continue;
-   const keep=['id','shelf','want','formats','added','reads','favourite','notes','note','highlights','readwiseId','source','themes'];
+   const keep=['id','shelf','want','intention','owned','former','formats','added','reads','favourite','notes','note','highlights','readwiseId','source','themes'];
    const nb=Object.assign(b,Object.fromEntries(keep.map(k=>[k,copy(x)[k]])));nb.isbns=[...new Set([...x.isbns,...b.isbns])];
    const m=findMatch(nb,nb.id);nb.flag=m&&m.sure?'checkedition':null;put(nb);found++;
   }catch(e){}
@@ -1182,7 +1237,7 @@ async function useMatch(i,btn){
  const r=ARES[i],x=addMode.book;if(!r||!x)return;btn.disabled=true;
  try{
   const b=await completeBook(copy(r));
-  const keep=['id','shelf','want','formats','added','reads','favourite','notes','note','highlights','readwiseId','source','themes'];
+  const keep=['id','shelf','want','intention','owned','former','formats','added','reads','favourite','notes','note','highlights','readwiseId','source','themes'];
   const nb=Object.assign(b,Object.fromEntries(keep.map(k=>[k,copy(x)[k]])));nb.isbns=[...new Set([...x.isbns,...b.isbns])];nb.flag=null;
   put(nb);setOverride(ovrKey({isbn:x.isbns[0],title:x.title,authors:x.authors}),{gb:b.googleId});
   $('addbox').classList.remove('on');toast('Matched: '+nb.title);if(openId==x.id)openDetail(x.id);
@@ -1349,11 +1404,12 @@ function drawCard(){
  ${m?`<p class="have">${already?`Already in your library as ${esc(FMT[SC.fmt])}.`:`You already have this${ownedAs?' on '+esc(ownedAs):''}. Add ${esc(FMT[SC.fmt].toLowerCase())}?`}</p>`:SC.unsure?`<p class="have">Similar to “${esc(SC.unsure.title)}” in your library (different edition). It will be added and flagged for you to check.</p>`:''}</div></div>
  ${m?'':`<span class="fl">Shelf</span><div class="shelfrow">${SH_ORDER.map(sh=>`<button class="chip" data-sps="${sh}" aria-pressed="${pickOn(SC,sh)}">${esc(SH[sh])}</button>`).join('')}</div>`}
  <span class="fl">Format</span><div class="fmtrow">${FMT_ORDER.map(f=>`<button class="chip" data-spf="${f}" aria-pressed="${SC.fmt==f}">${fi(f)} ${FMT[f]}</button>`).join('')}</div>
+ ${m?'':whyField(SC,'scan')}
  ${m?'':'<p class="hint">Switch off Owned for a borrowed copy. Select Owned for a purchased audiobook.</p>'}<div class="sbtns" style="margin-top:14px"><button class="ib primary" id="scOk" ${already?'disabled':''}>${m?`Add ${esc(FMT[SC.fmt].toLowerCase())}`:'Add to batch'}</button><button class="ib" id="scSkip">Skip</button></div></div>`;
 }
 function addToBatch(){
  const s=SC;if(!s)return;
- BATCH.push({b:s.b,shelf:s.shelf,want:!!s.want,owned:s.owned,fmt:s.fmt,into:s.m?s.m.id:null,unsure:!!s.unsure,at:Date.now()});ls.set(K_BATCH,BATCH);
+ BATCH.push({b:s.b,intention:intention(s),shelf:s.shelf,want:!!s.want,owned:s.owned,fmt:s.fmt,into:s.m?s.m.id:null,unsure:!!s.unsure,at:Date.now()});ls.set(K_BATCH,BATCH);
  SC=null;drawCard();drawBatch();sStat(`Added to the batch (${BATCH.length}). Scan the next book.`);
 }
 function drawBatch(){
@@ -1401,6 +1457,7 @@ function openWriter(id){
  const saved=hasNote(x)?x.note.text:'';const draft=ls.get(P+'draft-'+id);
  W={id,saved,created:x.note&&x.note.created||null};
  $('wTitle').textContent=x.title;$('wMeta').textContent=noteMeta(x);
+ $('wWhy').hidden=!intention(x);$('wReason').textContent=intention(x);
  $('wStrip').style.backgroundImage=x.cover?`url('${String(x.cover).replace(/'/g,'%27')}')`:'none';
  $('wText').value=(draft&&draft.text!=null&&draft.text!==saved)?draft.text:saved;
  $('wStat').textContent=(draft&&draft.text!==saved)?'Restored unsaved draft':(saved?`Last edited ${new Date(x.note.edited||x.note.created).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})}`:'');
@@ -1594,7 +1651,7 @@ function boot(){
 }
 /* ---------- Self-update (as Screen Log v3.3) ----------
    Bump BUILD here AND in version.json on every deploy, in the same commit. */
-const BUILD='2026-12-18.1';
+const BUILD='2026-12-18.2';
 async function checkUpdate(){
  if(window.RT_TEST)return;
  try{
@@ -1671,9 +1728,17 @@ $('clearF').onclick=()=>{clearAll();render()};
 // A tap on an author, theme or category in the detail panel shows every matching book on every shelf.
 function wholeLibrary(){clearAll();st.shelf='all';closeDetail()}
 document.addEventListener('change',e=>{const c=e.target.closest('[data-pick]');if(c){c.checked?J.picked.add(c.dataset.pick):J.picked.delete(c.dataset.pick);c.closest('.jn').classList.toggle('picked',c.checked);const n=J.picked.size;$('jExport').textContent=`Export ${n} to Word`;$('jExport').disabled=!n;return}if(e.target.id=='sortSel'){pref.sort=e.target.value;ls.set(K_PREF,pref);render()}});
+document.addEventListener('input',e=>{
+ const where=e.target.dataset.why;
+ if(where=='add'&&pickState)pickState.intention=e.target.value;
+ if(where=='scan'&&SC)SC.intention=e.target.value;
+});
 document.addEventListener('keydown',e=>{if(e.key=='Enter'&&e.target.id=='thIn'){e.preventDefault();addTheme()}});
 document.addEventListener('click',async e=>{
  const t=e.target.closest('button,a,summary');if(!t)return;const d=t.dataset;
+ if(t.id=='intentEdit'){editIntention(find(openId));return}
+ if(t.id=='intentCancel'){closeIntention();return}
+ if(t.id=='intentSave'||t.id=='intentRemove'){await saveIntention(t.id=='intentRemove');return}
  if(d.close){$(d.close).classList.remove('on');return}
  if(d.id){$('authbox').classList.remove('on');openDetail(d.id);return}
  if(d.history){const before=find(openId),b=copy(before);if(d.history=='auto'){delete b.owned;if(owns(b))delete b.former}else ownership(b,false,d.history=='former');saveStatus(before,b,'Ownership updated');return}
@@ -1727,8 +1792,8 @@ document.addEventListener('click',async e=>{
  if(t.id=='synMore'){synOpen=true;openDetail(openId,true);return}
  if(t.id=='dclose'){closeDetail();return}
 });
-document.querySelectorAll('.modal').forEach(m=>m.addEventListener('click',e=>{if(e.target===m&&!['confirmbox','fmtbox','importbox','editbox'].includes(m.id))m.classList.remove('on')}));
-document.addEventListener('keydown',e=>{if(e.key!='Escape')return;if(!$('writer').hidden)return closeWriter();if($('confirmbox').classList.contains('on'))return $('cNo').click();if($('fmtbox').classList.contains('on'))return $('fmtNo').click();const m=[...document.querySelectorAll('.modal.on')].pop();if(m)return m.classList.remove('on');if(openId)return closeDetail();closeF()});
+document.querySelectorAll('.modal').forEach(m=>m.addEventListener('click',e=>{if(e.target===m&&!['confirmbox','fmtbox','importbox','editbox','intentBox'].includes(m.id))m.classList.remove('on')}));
+document.addEventListener('keydown',e=>{if(e.key!='Escape')return;if(!$('writer').hidden)return closeWriter();if($('confirmbox').classList.contains('on'))return $('cNo').click();if($('fmtbox').classList.contains('on'))return $('fmtNo').click();if(intentDraft)return closeIntention();const m=[...document.querySelectorAll('.modal.on')].pop();if(m)return m.classList.remove('on');if(openId)return closeDetail();closeF()});
 window.addEventListener('pagehide',()=>{if(hasPending())saveAll()});
 boot();
 }
