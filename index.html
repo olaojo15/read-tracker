@@ -748,7 +748,7 @@ function stampAdds(b){const old=S.lib.find(x=>x.id==b.id),now=new Date().toISOSt
  b.fAdded=Object.assign({},old&&old.fAdded,b.fAdded);
  b.formats.forEach(f=>{if(!b.fAdded[f]&&!(old&&old.formats.includes(f)))b.fAdded[f]=old?now:when});
  if(!b.addedAt)b.addedAt=old&&old.addedAt||(old?'':when)}
-function change(ops){for(const o of ops){if(o.t=='put')stampAdds(o.b);applyOp(S.lib,o);S.pending.push(o.t=='put'?{t:'put',id:o.b.id}:{t:'del',id:o.id})}saveCache();rebuild();scheduleSave()}
+function change(ops,restoring=false){for(const o of ops){if(!restoring&&o.t=='put')stampAdds(o.b);applyOp(S.lib,o);S.pending.push(o.t=='put'?{t:'put',id:o.b.id}:{t:'del',id:o.id})}saveCache();rebuild();scheduleSave()}
 function replay(list,ops,local){for(const o of ops){if(o.t=='del'){applyOp(list,o);continue}const b=o.b?o.b:local.find(x=>x.id==o.id);if(b)applyOp(list,{t:'put',b})}}
 const put=b=>change([{t:'put',b}]);
 function setOverride(key,val){S.ovr[key]=val;S.ovrDirty=true;saveCache();scheduleSave()}
@@ -814,7 +814,7 @@ const copy=b=>JSON.parse(JSON.stringify(b));
 /* ---------- View state ---------- */
 const st={unread:false,shelf:'reading',year:'',months:new Set(),fmt:'',theme:'',cat:'',author:'',hl:false,fav:false,nt:false,q:'',pick:null};
 let limit=150;
-function rebuild(){buildFilters();render();if(openId){if(S.lib.some(b=>b.id==openId))openDetail(openId,true);else closeDetail()}}
+function rebuild(){S.lib.forEach(reconcileProgress);buildFilters();render();if(openId){if(S.lib.some(b=>b.id==openId))openDetail(openId,true);else closeDetail()}}
 function matches(b,o={}){
  if(st.pick&&!st.pick.ids.has(b.id))return false;
  if(!o.noShelf&&!onShelf(b,st.shelf))return false;
@@ -939,7 +939,7 @@ function openDetail(id,keep){
  <div class="dtop"><div class="post">${cover(b)}</div><div><h2>${esc(b.title)}</h2>${b.subtitle?`<div class="ot">${esc(b.subtitle)}</div>`:'<div style="height:8px"></div>'}<div class="au">${b.authors.map(a=>`<button class="lnk" data-fa="${esc(a)}">${esc(a)}</button>`).join(', ')||'<span class="kvs">Author unknown</span>'}</div><div class="meta" style="margin-top:8px">${meta.map(m=>`<span>${esc(m)}</span>`).join('')}</div><p class="meta" style="margin-top:8px"><span>Added ${niceDate(b.added)}</span></p></div></div>
  <div class="dbody">
   ${hasNote(b)?`<div class="dsec"><h4>Your note</h4><div class="prose dnote">${md(b.note.text)}</div></div>`:''}
-  <div class="dsec"><h4>Shelf</h4><div class="shelfrow">${SH_ORDER.map(s=>`<button class="chip" data-ss="${s}" aria-pressed="${onShelf(b,s)}">${esc(SH[s])}</button>`).join('')}</div><p class="hint">Owned and Want to read can be switched independently.</p>
+  <div class="dsec"><h4>Shelf</h4><div class="shelfrow">${SH_ORDER.map(s=>`<button class="chip" data-ss="${s}" aria-pressed="${onShelf(b,s)}">${esc(SH[s])}</button>`).join('')}</div><p class="hint">Tap a selected reading status again to review and remove the latest entry.</p>
   <div class="shelfrow">${!owns(b)?`<button class="chip" data-history="never" aria-pressed="${!b.former}">Never owned</button><button class="chip" data-history="former" aria-pressed="${!!b.former}">Previously owned</button>`:''}</div>
   <p class="hint">${b.owned==null?'Ownership follows your formats. Select Owned for a purchased audiobook.':'Ownership set manually. <button class="lnk" data-history="auto">Use format defaults</button>'}</p></div>
   <div class="dsec"><h4>Reads</h4>${b.reads.length?`<ul class="reads">${order.map(([r,i])=>`<li><span class="what">${esc(readLine(r))}</span><button class="ib" data-re="${i}">Edit dates</button><button class="ib" data-rd="${i}">Remove</button>${editRead===i?editForm(r,i):''}</li>`).join('')}</ul>`:'<p class="kvs" style="margin:0">Not started. Move it to Currently reading when you start.</p>'}${canReread?`<div style="margin-top:8px"><button class="ib" data-act="reread" data-e="${esc(b.id)}">Start a reread</button></div>`:''}</div>
@@ -958,7 +958,46 @@ function closeDetail(){$('drawer').classList.remove('open');$('dscrim').classLis
 function ask(title,text,yes='OK'){return new Promise(res=>{$('cTitle').textContent=title;$('cText').textContent=text;$('cYes').textContent=yes;$('confirmbox').classList.add('on');$('cYes').focus();const done=v=>{$('confirmbox').classList.remove('on');$('cYes').onclick=$('cNo').onclick=null;res(v)};$('cYes').onclick=()=>done(true);$('cNo').onclick=()=>done(false)})}
 function askFormat(title,text){return new Promise(res=>{$('fmtTitle').textContent=title;$('fmtText').textContent=text||'';$('fmtChoices').innerHTML=FMT_ORDER.map(f=>`<button class="chip" data-pf="${f}">${fi(f)} ${FMT[f]}</button>`).join('');$('fmtbox').classList.add('on');const done=v=>{$('fmtbox').classList.remove('on');$('fmtChoices').onclick=$('fmtNo').onclick=null;res(v)};$('fmtChoices').onclick=e=>{const t=e.target.closest('[data-pf]');if(t)done(t.dataset.pf)};$('fmtNo').onclick=()=>done(null)})}
 let toastT;
-function toast(t,undo){$('toastTxt').textContent=t;$('toastBtn').hidden=!undo;$('toastBtn').onclick=()=>{undo();$('toast').classList.remove('on')};$('toast').classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>$('toast').classList.remove('on'),undo?6000:2600)}
+function toast(t,undo,ms=6000){
+ const bar=$('toast'),btn=$('toastBtn');
+ clearTimeout(toastT);
+ const close=()=>{bar.classList.remove('on');btn.onclick=null};
+ $('toastTxt').textContent=t;btn.hidden=!undo;
+ btn.onclick=undo?()=>{clearTimeout(toastT);close();undo()}:null;
+ bar.classList.add('on');toastT=setTimeout(close,undo?ms:2600);
+}
+// Prefer an active read, otherwise the latest finish. A tie goes to the later entry.
+function progressIndex(b){
+ let last=-1;
+ b.reads.forEach((r,i)=>{
+  if(r.status=='reading')last=i;
+  else if(r.finish&&(last<0||(b.reads[last].status!='reading'&&r.finish>=b.reads[last].finish)))last=i;
+ });
+ return last;
+}
+function reconcileProgress(b){
+ const i=progressIndex(b);
+ if(i<0){if(['reading','read','dnf'].includes(b.shelf))b.shelf='unread';return}
+ if(b.shelf=='owned'&&b.owned==null)b.owned=true;
+ if(b.shelf=='want')b.want=true;
+ b.shelf=b.reads[i].status;
+}
+const sameValue=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+function saveStatus(before,next,message){
+ if(!sameValue(find(before.id),before)){toast('Book changed. Please try again.');return}
+ reconcileProgress(next);
+ editRead=null;put(next);
+ const after=copy(next);
+ // Restore just the fields changed by this action, including automatic format timestamps.
+ const keys=[...new Set([...Object.keys(before),...Object.keys(after)])].filter(k=>!sameValue(before[k],after[k]));
+ toast(message,()=>{
+  const current=find(before.id);
+  if(!current||keys.some(k=>!sameValue(current[k],after[k]))){toast('Book changed. Undo is no longer available.');return}
+  const restored=copy(sameValue(current,after)?before:current);
+  for(const k of keys){if(k in before)restored[k]=before[k];else delete restored[k]}
+  editRead=null;change([{t:'put',b:restored}],true);toast('Undone');
+ },8000);
+}
 
 /* ---------- Shelf moves (spec 4.3-4.4) ---------- */
 // Returns the changed copy of the book, or null if Ola cancelled.
@@ -988,19 +1027,24 @@ async function moved(b,to){
 }
 async function setShelf(id,to){
  const b=find(id);if(!b)return;
+ if(['reading','read','dnf'].includes(to)&&b.shelf==to){
+  const i=progressIndex(b);
+  if(i>=0)return removeRead(i,id);
+  const nb=copy(b);reconcileProgress(nb);saveStatus(b,nb,'Reading status corrected');return
+ }
  if(to=='owned'){
   const nb=ownership(copy(b),!owns(b),owns(b));
   if(nb.owned&&!nb.formats.length){const f=await askFormat('Which format do you own?',b.title);if(!f)return;nb.formats=[f]}
-  put(nb);toast(nb.owned?'Added to Owned':'Marked as previously owned. Reading history kept.');return
+  saveStatus(b,nb,nb.owned?'Added to Owned':'Marked as previously owned. Reading history kept.');return
  }
  if(to=='want'){
   const nb=copy(b),was=wanted(b);
   if(nb.shelf=='want')nb.shelf='unread';
   if(was)delete nb.want;else nb.want=true;
-  put(nb);toast(was?'Removed from Want to read':'Added to Want to read');return
+  saveStatus(b,nb,was?'Removed from Want to read':'Added to Want to read');return
  }
  const nb=await moved(b,to);if(!nb)return;
- put(nb);toast(nb.want?'Moved to Owned. Still on Want to read.':to=='read'?`Marked as read today. Use Edit dates if it was another day.`:to=='dnf'?`Marked as didn't finish today.`:to=='reading'?`Started today: ${b.title}`:`Moved to ${SH[to]}`);
+ saveStatus(b,nb,to=='read'?'Marked as read':to=='dnf'?"Marked as didn’t finish":'Started reading');
 }
 
 /* ---------- Actions ---------- */
@@ -1009,7 +1053,7 @@ async function act(kind,id){
  if(kind=='fav'){put({...copy(b),favourite:!b.favourite});toast(b.favourite?'Removed from favourites':'Added to favourites');return}
  if(kind=='hl'){put({...copy(b),highlights:!b.highlights});toast(b.highlights?'Highlights flag removed':'Marked as having Readwise highlights');return}
  if(kind=='reread'){
-  const nb=copy(b);nb.reads.push({start:today(),finish:null,status:'reading',approx:false});if(b.shelf=='owned')nb.owned=true;nb.shelf='reading';delete nb.want;put(nb);toast('Reread started today');return;
+  const nb=copy(b);nb.reads.push({start:today(),finish:null,status:'reading',approx:false});if(b.shelf=='owned')nb.owned=true;nb.shelf='reading';delete nb.want;saveStatus(b,nb,'Reread started today');return;
  }
  if(kind=='keep'){const nb=copy(b);nb.flag=null;put(nb);toast('Kept: '+b.title);return}
  if(kind=='merge'){const m=findMatch(b,b.id);if(!m)return;const merged=mergeInto(m.x,b);merged.flag=null;change([{t:'put',b:merged},{t:'del',id:b.id}]);if(openId==b.id)openDetail(merged.id);toast(`Merged into “${m.x.title}”`);return}
@@ -1023,7 +1067,7 @@ async function toggleFormat(id,f){
   nb.formats=nb.formats.filter(x=>x!=f);
   if(!nb.formats.length&&owns(b)&&!await ask('No formats left',`“${b.title}” is on your Owned shelf. Remove ${FMT[f]} anyway? Check ownership afterwards.`,'Remove'))return;
  }else nb.formats=FMT_ORDER.filter(x=>x==f||nb.formats.includes(x));
- put(nb);
+ if(owns(b)!=owns(nb))saveStatus(b,nb,'Format and ownership updated');else put(nb);
 }
 function saveReadEdit(i){
  const b=find(openId);if(!b)return;const r=b.reads[i];if(!r)return;
@@ -1032,15 +1076,19 @@ function saveReadEdit(i){
  if(s&&f&&f<s){toast('The finish date is before the start date');return}
  const go=async()=>{
   if(f&&f!=r.finish&&dupFinish(b,f,i)&&!await ask('Same finish date',`Another read of “${b.title}” also finished on ${niceDate(f)}. Keep both reads?`,'Keep both'))return;
-  const nb=copy(b);Object.assign(nb.reads[i],{start:s,approx:ap},r.status=='reading'?{}:{finish:f});editRead=null;put(nb);toast('Dates saved');
+  const nb=copy(b);Object.assign(nb.reads[i],{start:s,approx:ap},r.status=='reading'?{}:{finish:f});editRead=null;saveStatus(b,nb,'Dates saved');
  };go();
 }
-async function removeRead(i){
- const b=find(openId);if(!b)return;const r=b.reads[i];if(!r)return;
- if(!await ask('Remove this read?',`${readLine(r)}. The book stays on your shelves.`,'Remove read'))return;
- const nb=copy(b);nb.reads.splice(i,1);
- if(r.status=='reading'&&nb.shelf=='reading')nb.shelf=doneReads(nb).length?doneReads(nb).sort((p,q)=>p.finish.localeCompare(q.finish)).pop().status:'unread';
- editRead=null;put(nb);toast('Read removed');
+async function removeRead(i,id=openId){
+ const b=find(id);if(!b)return;const r=b.reads[i];if(!r)return;
+ const nb=copy(b);nb.reads.splice(i,1);reconcileProgress(nb);
+ const status=progressIndex(nb)<0?'Unread':SH[nb.shelf];
+ const active=r.status=='reading';
+ if(!await ask(active?'Remove this reading session?':'Remove this reading entry?',`“${b.title}” · ${readLine(r)}. Status afterwards: ${status}. Your book, notes and other entries will stay.`,active?'Remove session':'Remove entry'))return;
+ saveStatus(b,nb,active?'Reading session cancelled':'Reading entry removed');
+
+
+
 }
 function addTheme(){
  const b=find(openId),v=$('thIn').value.trim();if(!b||!v)return;
@@ -1546,7 +1594,7 @@ function boot(){
 }
 /* ---------- Self-update (as Screen Log v3.3) ----------
    Bump BUILD here AND in version.json on every deploy, in the same commit. */
-const BUILD='2026-12-17.1';
+const BUILD='2026-12-18.1';
 async function checkUpdate(){
  if(window.RT_TEST)return;
  try{
@@ -1628,7 +1676,7 @@ document.addEventListener('click',async e=>{
  const t=e.target.closest('button,a,summary');if(!t)return;const d=t.dataset;
  if(d.close){$(d.close).classList.remove('on');return}
  if(d.id){$('authbox').classList.remove('on');openDetail(d.id);return}
- if(d.history){const b=copy(find(openId));if(d.history=='auto'){delete b.owned;if(owns(b))delete b.former}else ownership(b,false,d.history=='former');put(b);return}
+ if(d.history){const before=find(openId),b=copy(before);if(d.history=='auto'){delete b.owned;if(owns(b))delete b.former}else ownership(b,false,d.history=='former');saveStatus(before,b,'Ownership updated');return}
  if(d.unread){st.unread=!st.unread;limit=150;render();return}
  if(d.sh){st.unread=false;st.shelf=d.sh;limit=150;render();window.scrollTo({top:0});return}
  if(d.y){st.year=d.y=='*'?'':d.y;limit=150;render();return}
