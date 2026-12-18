@@ -1200,7 +1200,7 @@ function showPick(i){
  const m=findMatch(b);
  $('addSearch').hidden=true;$('addPick').hidden=false;
  const draw=()=>{const s=pickState;$('addPick').innerHTML=`<div class="pick"><div class="post">${cover(b)}</div><div><h3>${esc(b.title)}</h3><p class="kvs" style="margin:0">${esc(b.authors.join(', '))}${b.published?' · '+esc(b.published):''}</p>${m&&m.sure?`<p class="have" style="margin:6px 0 0">Already on your ${esc(SH[m.x.shelf])} shelf${m.x.formats.length?' as '+m.x.formats.map(f=>FMT[f]).join(', '):''}. Adding it again adds the format to that book.</p>`:''}
-  <span class="fl">Shelf</span><div class="shelfrow">${SH_ORDER.map(sh=>`<button class="chip" data-ps="${sh}" aria-pressed="${pickOn(s,sh)}">${esc(SH[sh])}</button>`).join('')}</div>
+  <span class="fl">Shelf · Choose one status, plus Owned if applicable</span><div class="shelfrow">${SH_ORDER.map(sh=>`<button class="chip" data-ps="${sh}" aria-pressed="${pickOn(s,sh)}">${esc(SH[sh])}</button>`).join('')}</div>
   <span class="fl">Format ${pickOwned(s)?'':'<span style="font-weight:400">(optional)</span>'}</span><div class="fmtrow">${FMT_ORDER.map(f=>`<button class="chip" data-pfm="${f}" aria-pressed="${s.fmt==f}">${fi(f)} ${FMT[f]}</button>`).join('')}</div>
   ${m&&m.sure?'':whyField(s,'add')}
   <p class="hint">${s.fmt=='audiobook'?'Select Owned if purchased.':s.fmt=='physical'?'Switch off Owned for a borrowed copy.':'Tap Owned to override the format default.'}</p><div class="err" id="pickErr"></div>
@@ -1410,7 +1410,7 @@ function drawCard(){
  const already=m&&m.formats.includes(SC.fmt);
  $('scard').innerHTML=`<div class="scard"><div class="pick"><div class="post">${cover(b)}</div><div><h3>${esc(b.title)}</h3><p class="kvs" style="margin:0">${esc(b.authors.join(', '))}${b.published?' · '+esc(b.published):''}</p>
  ${m?`<p class="have">${already?`Already in your library as ${esc(FMT[SC.fmt])}.`:`You already have this${ownedAs?' on '+esc(ownedAs):''}. Add ${esc(FMT[SC.fmt].toLowerCase())}?`}</p>`:SC.unsure?`<p class="have">Similar to “${esc(SC.unsure.title)}” in your library (different edition). It will be added and flagged for you to check.</p>`:''}</div></div>
- ${m?'':`<span class="fl">Shelf</span><div class="shelfrow">${SH_ORDER.map(sh=>`<button class="chip" data-sps="${sh}" aria-pressed="${pickOn(SC,sh)}">${esc(SH[sh])}</button>`).join('')}</div>`}
+ ${m?'':`<span class="fl">Shelf · Choose one status, plus Owned if applicable</span><div class="shelfrow">${SH_ORDER.map(sh=>`<button class="chip" data-sps="${sh}" aria-pressed="${pickOn(SC,sh)}">${esc(SH[sh])}</button>`).join('')}</div>`}
  <span class="fl">Format</span><div class="fmtrow">${FMT_ORDER.map(f=>`<button class="chip" data-spf="${f}" aria-pressed="${SC.fmt==f}">${fi(f)} ${FMT[f]}</button>`).join('')}</div>
  ${m?'':whyField(SC,'scan')}
  ${m?'':'<p class="hint">Switch off Owned for a borrowed copy. Select Owned for a purchased audiobook.</p>'}<div class="sbtns" style="margin-top:14px"><button class="ib primary" id="scOk" ${already?'disabled':''}>${m?`Add ${esc(FMT[SC.fmt].toLowerCase())}`:'Add to batch'}</button><button class="ib" id="scSkip">Skip</button></div></div>`;
@@ -1659,7 +1659,7 @@ function boot(){
 }
 /* ---------- Self-update (as Screen Log v3.3) ----------
    Bump BUILD here AND in version.json on every deploy, in the same commit. */
-const BUILD='2026-12-18.3';
+const BUILD='2026-12-18.4';
 async function checkUpdate(){
  if(window.RT_TEST)return;
  try{
