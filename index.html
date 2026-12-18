@@ -546,7 +546,7 @@ const defaultOwned=f=>['physical','kindle','reader'].includes(f);
 const owns=b=>b.owned??(b.shelf=='owned'||b.formats.some(defaultOwned));
 const ever=b=>owns(b)||!!b.former;
 const finished=b=>doneReads(b).some(r=>r.status=='read');
-const wanted=b=>b.shelf=='want'||!!b.want;
+const wanted=b=>b.shelf=='want'||(!!b.want&&['owned','unread'].includes(b.shelf));
 const onShelf=(b,s)=>s=='all'||(s=='owned'?owns(b):s=='want'?wanted(b):b.shelf==s);
 function ownership(b,value,former=false){
  if(b.shelf=='owned')b.shelf=b.want?'want':'unread';
@@ -559,11 +559,13 @@ const pickOwned=p=>p.owned??(p.fmt?defaultOwned(p.fmt):p.shelf=='owned');
 const pickOn=(p,s)=>s=='owned'?pickOwned(p):s=='want'?wanted(p):p.shelf==s;
 const shelfLabel=p=>[pickOwned(p)?SH.owned:'',wanted(p)?SH.want:'',!['owned','want','unread'].includes(p.shelf)?SH[p.shelf]:''].filter(Boolean).join(' and ')||'All books';
 function shelfTap(p,s){
- if(s=='owned')p.owned=!pickOwned(p);
- else if(s=='want'){
-  if(p.shelf=='want')p.shelf='unread';
-  else p.want=!p.want;
- }else{if(p.shelf=='owned'&&!p.fmt&&p.owned==null)p.owned=true;p.shelf=s;p.want=false}
+ const owned=pickOwned(p);
+ if(s=='owned')p.owned=!owned;
+ else{
+  if(p.shelf=='owned'&&!p.fmt&&p.owned==null)p.owned=true;
+  p.shelf=pickOn(p,s)?'unread':s;
+  delete p.want;
+ }
 }
 const intention=b=>typeof b?.intention=='string'?b.intention.trim():'';
 function withIntention(b,value){
@@ -603,8 +605,8 @@ async function saveIntention(remove=false){
 }
 function applyPick(b,p){
  if(intention(p))b.intention=intention(p);
- b.shelf=p.shelf=='owned'?'unread':p.shelf;
- if(wanted(p)&&b.shelf!='want')b.want=true;else delete b.want;
+ b.shelf=wanted(p)?'want':p.shelf=='owned'?'unread':p.shelf;
+ delete b.want;
  if(p.owned!=null||(!p.fmt&&p.shelf=='owned'))ownership(b,pickOwned(p));
  return b;
 }
@@ -975,9 +977,9 @@ new IntersectionObserver(es=>{if(es[0].isIntersecting&&render.more){limit+=150;r
 /* ---------- Detail drawer (spec 6.6) ---------- */
 let openId=null,editRead=null,synOpen=false;
 const find=id=>S.lib.find(b=>b.id==id);
-function readLine(r){
+function readLine(r,paused=false){
  const a=r.approx?' (approx.)':'';
- if(r.status=='reading')return `Reading since ${niceDate(r.start)}${a}`;
+ if(r.status=='reading')return `${paused?'Started':'Reading since'} ${niceDate(r.start)}${a}`;
  const lab=r.status=='dnf'?"Didn't finish":'Read';
  return r.start&&r.start!=r.finish?`${lab}: ${shortDate(r.start)} to ${shortDate(r.finish)}${a}`:`${lab}: finished ${niceDate(r.finish)}${a}`;
 }
@@ -992,10 +994,10 @@ function openDetail(id,keep){
  <div class="dbody">
   ${whyPanel(b)}
   ${hasNote(b)?`<div class="dsec"><h4>Your note</h4><div class="prose dnote">${md(b.note.text)}</div></div>`:''}
-  <div class="dsec"><h4>Shelf</h4><div class="shelfrow">${SH_ORDER.map(s=>`<button class="chip" data-ss="${s}" aria-pressed="${onShelf(b,s)}">${esc(SH[s])}</button>`).join('')}</div><p class="hint">Tap a selected reading status again to review and remove the latest entry.</p>
+  <div class="dsec"><h4>Shelf</h4><div class="shelfrow">${SH_ORDER.map(s=>`<button class="chip" data-ss="${s}" aria-pressed="${onShelf(b,s)}">${esc(SH[s])}</button>`).join('')}</div><p class="hint">Choose one reading status. Owned can be selected separately. Tap Read, Currently reading or Didn’t finish again to review the latest entry.</p>
   <div class="shelfrow">${!owns(b)?`<button class="chip" data-history="never" aria-pressed="${!b.former}">Never owned</button><button class="chip" data-history="former" aria-pressed="${!!b.former}">Previously owned</button>`:''}</div>
   <p class="hint">${b.owned==null?'Ownership follows your formats. Select Owned for a purchased audiobook.':'Ownership set manually. <button class="lnk" data-history="auto">Use format defaults</button>'}</p></div>
-  <div class="dsec"><h4>Reads</h4>${b.reads.length?`<ul class="reads">${order.map(([r,i])=>`<li><span class="what">${esc(readLine(r))}</span><button class="ib" data-re="${i}">Edit dates</button><button class="ib" data-rd="${i}">Remove</button>${editRead===i?editForm(r,i):''}</li>`).join('')}</ul>`:'<p class="kvs" style="margin:0">Not started. Move it to Currently reading when you start.</p>'}${canReread?`<div style="margin-top:8px"><button class="ib" data-act="reread" data-e="${esc(b.id)}">Start a reread</button></div>`:''}</div>
+  <div class="dsec"><h4>Reads</h4>${b.reads.length?`<ul class="reads">${order.map(([r,i])=>`<li><span class="what">${esc(readLine(r,b.manualShelf))}</span><button class="ib" data-re="${i}">Edit dates</button><button class="ib" data-rd="${i}">Remove</button>${editRead===i?editForm(r,i):''}</li>`).join('')}</ul>`:'<p class="kvs" style="margin:0">Not started. Move it to Currently reading when you start.</p>'}${canReread?`<div style="margin-top:8px"><button class="ib" data-act="reread" data-e="${esc(b.id)}">Start a reread</button></div>`:''}</div>
   <div class="dsec"><h4>Formats</h4><div class="fmtrow">${FMT_ORDER.map(f=>`<button class="chip" data-tf="${f}" aria-pressed="${b.formats.includes(f)}">${fi(f)} ${FMT[f]}</button>`).join('')}</div></div>
   <div class="dsec"><h4>Themes</h4><div class="themes">${b.themes.map(t=>`<span class="chip"><button class="lnk" data-fth="${esc(t)}">${esc(t)}</button><button class="lnk" data-rt="${esc(t)}" aria-label="Remove theme ${esc(t)}">✕</button></span>`).join('')}<input id="thIn" list="themeList" placeholder="Add a theme" autocomplete="off"><datalist id="themeList">${[...new Set(S.lib.flatMap(x=>x.themes))].sort().map(t=>`<option value="${esc(t)}">`).join('')}</datalist><button class="ib" id="thAdd" style="height:36px">Add</button></div></div>
   ${b.synopsis?`<div class="dsec"><h4>Synopsis</h4><p class="syn${synOpen||b.synopsis.length<500?'':' clip'}">${esc(b.synopsis)}</p>${!synOpen&&b.synopsis.length>=500?'<button class="more" id="synMore">Read more</button>':''}</div>`:''}
@@ -1030,10 +1032,14 @@ function progressIndex(b){
 }
 function reconcileProgress(b){
  const i=progressIndex(b);
- if(i<0){if(['reading','read','dnf'].includes(b.shelf))b.shelf='unread';return}
  if(b.shelf=='owned'&&b.owned==null)b.owned=true;
- if(b.shelf=='want')b.want=true;
- b.shelf=b.reads[i].status;
+ // A deliberate shelf change can leave earlier sessions in the reading log.
+ if(b.manualShelf&&['want','unread'].includes(b.shelf)&&i>=0){delete b.want;return}
+ delete b.manualShelf;
+ if(i>=0)b.shelf=b.reads[i].status;
+ else if(wanted(b))b.shelf='want';
+ else if(['reading','read','dnf'].includes(b.shelf))b.shelf='unread';
+ delete b.want;
 }
 const sameValue=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 function saveStatus(before,next,message){
@@ -1093,8 +1099,10 @@ async function setShelf(id,to){
  }
  if(to=='want'){
   const nb=copy(b),was=wanted(b);
-  if(nb.shelf=='want')nb.shelf='unread';
-  if(was)delete nb.want;else nb.want=true;
+  if(nb.shelf=='owned'&&nb.owned==null)nb.owned=true;
+  nb.shelf=was?'unread':'want';
+  nb.manualShelf=true;
+  delete nb.want;
   saveStatus(b,nb,was?'Removed from Want to read':'Added to Want to read');return
  }
  const nb=await moved(b,to);if(!nb)return;
@@ -1136,9 +1144,9 @@ function saveReadEdit(i){
 async function removeRead(i,id=openId){
  const b=find(id);if(!b)return;const r=b.reads[i];if(!r)return;
  const nb=copy(b);nb.reads.splice(i,1);reconcileProgress(nb);
- const status=progressIndex(nb)<0?'Unread':SH[nb.shelf];
+ const status=SH[nb.shelf];
  const active=r.status=='reading';
- if(!await ask(active?'Remove this reading session?':'Remove this reading entry?',`“${b.title}” · ${readLine(r)}. Status afterwards: ${status}. Your book, notes and other entries will stay.`,active?'Remove session':'Remove entry'))return;
+ if(!await ask(active?'Remove this reading session?':'Remove this reading entry?',`“${b.title}” · ${readLine(r,b.manualShelf)}. Status afterwards: ${status}. Your book, notes and other entries will stay.`,active?'Remove session':'Remove entry'))return;
  saveStatus(b,nb,active?'Reading session cancelled':'Reading entry removed');
 
 
@@ -1188,7 +1196,7 @@ function drawResults(note){
   $('ares').innerHTML=(note?`<p class="hint" style="margin:0 0 6px">${note}</p>`:'')+ARES.map((b,i)=>{const m=addMode.mode=='add'?findMatch(b):null;return `<div class="res"><div class="post">${b.cover?`<img src="${esc(b.cover)}" alt="" referrerpolicy="no-referrer">`:''}</div><div><h4>${esc(b.title)}${b.subtitle?`: <span style="font-weight:500">${esc(b.subtitle)}</span>`:''}</h4><p>${esc(b.authors.join(', '))}${b.published?' · '+esc(b.published):''}${b.publisher?' · '+esc(b.publisher):''}</p>${m&&m.sure?`<p class="have">On your ${esc(SH[m.x.shelf])} shelf${m.x.formats.length?' · '+m.x.formats.map(f=>FMT[f]).join(', '):''}</p>`:''}</div><button class="ib log" data-ar="${i}">${addMode.mode=='find'?'Use':'Choose'}</button></div>`}).join('')||'<p class="kvs">No results. Try the title and author, or the ISBN.</p>';
 }
 function showPick(i){
- const b=ARES[i];if(!b)return;pickState={i,shelf:'want',fmt:'',want:false};
+ const b=ARES[i];if(!b)return;pickState={i,shelf:'want',fmt:''};
  const m=findMatch(b);
  $('addSearch').hidden=true;$('addPick').hidden=false;
  const draw=()=>{const s=pickState;$('addPick').innerHTML=`<div class="pick"><div class="post">${cover(b)}</div><div><h3>${esc(b.title)}</h3><p class="kvs" style="margin:0">${esc(b.authors.join(', '))}${b.published?' · '+esc(b.published):''}</p>${m&&m.sure?`<p class="have" style="margin:6px 0 0">Already on your ${esc(SH[m.x.shelf])} shelf${m.x.formats.length?' as '+m.x.formats.map(f=>FMT[f]).join(', '):''}. Adding it again adds the format to that book.</p>`:''}
@@ -1393,7 +1401,7 @@ async function lookIsbn(isbn){
 }
 function openCard(b){
  const m=findMatch(b);
- SC={b,shelf:'owned',want:false,fmt:'physical',m:m&&m.sure?m.x:null,unsure:m&&!m.sure?m.x:null};
+ SC={b,shelf:'owned',fmt:'physical',m:m&&m.sure?m.x:null,unsure:m&&!m.sure?m.x:null};
  sStat('');drawCard();$('scard').scrollIntoView({behavior:'smooth',block:'nearest'});
 }
 function drawCard(){
@@ -1409,7 +1417,7 @@ function drawCard(){
 }
 function addToBatch(){
  const s=SC;if(!s)return;
- BATCH.push({b:s.b,intention:intention(s),shelf:s.shelf,want:!!s.want,owned:s.owned,fmt:s.fmt,into:s.m?s.m.id:null,unsure:!!s.unsure,at:Date.now()});ls.set(K_BATCH,BATCH);
+ BATCH.push({b:s.b,intention:intention(s),shelf:s.shelf,owned:s.owned,fmt:s.fmt,into:s.m?s.m.id:null,unsure:!!s.unsure,at:Date.now()});ls.set(K_BATCH,BATCH);
  SC=null;drawCard();drawBatch();sStat(`Added to the batch (${BATCH.length}). Scan the next book.`);
 }
 function drawBatch(){
