@@ -427,7 +427,7 @@ details.more2 summary{cursor:pointer;font-weight:600;font-size:14px;margin:16px 
   <div style="display:flex;flex-wrap:wrap;gap:8px">
    <button class="ib primary" id="goImport">Import from file</button>
    <button class="ib" id="goSync">Sync now</button>
-   <button class="ib" id="goRw">Sync from Reader</button>
+   <button class="ib" id="goRw">Sync from Readwise</button>
   </div>
   <p class="hint" id="rwInfo"></p>
   <form class="sec" id="setForm" autocomplete="off">
@@ -436,7 +436,7 @@ details.more2 summary{cursor:pointer;font-weight:600;font-size:14px;margin:16px 
    <div class="field"><label for="uRepo">Data repository</label><input id="uRepo" autocapitalize="off" spellcheck="false"></div>
    <div class="field"><label for="uToken">New access token (leave blank to keep)</label><input id="uToken" type="password" spellcheck="false"></div>
    <div class="field"><label for="uGb">New Google Books key (leave blank to keep)</label><input id="uGb" type="password" spellcheck="false"></div>
-   <div class="field"><label for="uRw">Readwise access token (leave blank to keep)</label><input id="uRw" type="password" spellcheck="false"><p class="hint">Get it from readwise.io/access_token. Read Tracker uses it to add new Reader books. It stays in this browser only.</p></div>
+   <div class="field"><label for="uRw">Readwise access token (leave blank to keep)</label><input id="uRw" type="password" spellcheck="false"><p class="hint">Get it from readwise.io/access_token. Read Tracker uses it to add new Reader books and your Kindle books from Readwise Books. It stays in this browser only.</p></div>
    <div class="field"><label for="uPass">New passcode (leave blank to keep)</label><input id="uPass" type="password"></div>
    <div class="err" id="uErr" role="alert"></div>
    <button class="ib primary">Check and save</button>
@@ -1642,16 +1642,16 @@ async function saveEdit(){
 }
 
 /* ---------- Settings ---------- */
-/* ---------- Sync from Reader (v1.0.16) ----------
+/* ---------- Sync from Readwise: Reader (v1.0.21) and Kindle via Readwise Books (v1.0.22) ----------
    Ola's Readwise token (cfg.rwToken) stays in this browser. On opening the app (at most every 15 minutes) and from Settings,
    Reader EPUBs, and PDFs of 20,000+ words, saved since the last sync are looked up and added to Owned with the Reader format.
    A book already on the shelves gains the Reader format; matching and flags work as in the importer. */
-const RW='https://readwise.io/api';let rwBusy=false;
+const RW='https://readwise.io/api',RW_BOOKS='https://readwise.io/books/api/v1';let rwBusy=false;
 async function rwCheck(t){let r;try{r=await fetch(RW+'/v2/auth/',{headers:{Authorization:'Token '+t}})}catch(e){throw new Error("Couldn't reach Readwise. Check your connection.")}if(r.status!=204&&!r.ok)throw new Error('Readwise didn\'t accept that access token.')}
 function rwAuthors(a){a=String(a||'').trim();if(!a)return [];
  const one=x=>{x=x.trim();const m=x.match(/^([^,\s]+),\s*([^,\s]+(?:\s[A-Z]\.?)*)$/);return m?m[2]+' '+m[1]:x};
  return a.split(/;|\s+and\s+|\s*&\s*/).flatMap(x=>/^[^,\s]+,\s*[^,\s]+(\s[A-Z]\.?)*$/.test(x.trim())?[one(x)]:x.split(/,\s*/)).map(x=>x.trim()).filter(Boolean)}
-function rwInfoShow(){const s=cfg.rwSince;$('rwInfo').textContent=cfg.rwToken?(s?`Reader: books saved up to ${niceDate(s.slice(0,10))} are checked. New ones are added when you open the app.`:'Reader: connected, not synced yet.'):'Reader: add your Readwise access token below to add new Reader books automatically.'}
+function rwInfoShow(){const s=cfg.rwSince;$('rwInfo').textContent=cfg.rwToken?(s?`Readwise: Reader books saved up to ${niceDate(s.slice(0,10))} and your Kindle books in Readwise Books are checked. New ones are added when you open the app.`:'Readwise: connected, not synced yet.'):'Readwise: add your Readwise access token below to add new Reader and Kindle books automatically.'}
 async function syncReader(manual){
  if(!cfg||!cfg.rwToken||rwBusy||!navigator.onLine)return;
  if(!manual&&cfg.rwLast&&Date.now()-cfg.rwLast<15*60e3)return;
@@ -1680,10 +1680,39 @@ async function syncReader(manual){
    newSince=d.saved_at;
   }
   if(!stopped)newSince=docs.reduce((m,d)=>d.saved_at>m?d.saved_at:m,newSince);
-  cfg.rwSince=newSince;cfg.rwLast=Date.now();ls.set(K_CFG,cfg);
+  cfg.rwSince=newSince;ls.set(K_CFG,cfg);
+  // Kindle books from Readwise Books (v1.0.22): every book whose creation_origin is "kindle", work books included.
+  const kSince=cfg.rbSince||'',kb=[];let kcur=null;
+  do{const r=await fetch(`${RW_BOOKS}/books?limit=1000&order=updated${kSince?'&updated_after='+enc(kSince):''}${kcur?'&cursor='+enc(kcur):''}`,{headers:{Authorization:'Token '+cfg.rwToken}});
+   if(r.status==401||r.status==403)throw new Error('Readwise no longer accepts your token. Add a new one in Settings.');
+   if(r.status==429)throw new Error('Readwise is busy. Kindle books will be checked again later.');
+   if(!r.ok)throw new Error('Readwise Books error '+r.status);
+   const j=await r.json();kb.push(...(j.results||[]));kcur=j.next_cursor}while(kcur);
+  const kin=kb.filter(x=>x.creation_origin=='kindle'&&x.status!='deleted').sort((a,b)=>(a.updated||'').localeCompare(b.updated||''));
+  if(kin.length>5)toast(`Checking ${pl(kin.length,'Kindle book')} from Readwise…`);
+  let kNew=kSince,kStop=false;const kAdd=[],kFmt=[];
+  for(const x of kin){
+   const P=x.product||{},title=P.title||x.title,authors=rwAuthors(P.author||x.author),isbn=(P.isbn||'').replace(/[^0-9X]/gi,'');
+   const seed=blank({title,authors,isbns:isbn.length==13?[isbn]:[]});
+   const pre=findMatch(seed);
+   if(pre&&pre.x.formats.includes('kindle')){kNew=x.updated||kNew;continue} // already in Read Tracker as Kindle
+   let b;try{b=await lookup({title,authors,isbn:isbn.length==13?isbn:''})}catch(e){kStop=true;break}
+   if(b.flag=='nomatch'){b.title=title;b.authors=authors;b.id=makeId(b)}
+   if(!b.cover&&P.cover_url)b.cover=P.cover_url;
+   if(isbn.length==13&&!b.isbns.includes(isbn))b.isbns.push(isbn);
+   Object.assign(b,{formats:['kindle'],themes:[],highlights:false,readwiseId:null,rbId:x.id,asin:P.asin||null,added:(x.created||new Date().toISOString()).slice(0,10),source:'kindle-sync',shelf:'owned',reads:[]});
+   const m=findMatch(b);
+   if(m&&!m.sure&&m.x.formats.includes('kindle'))m.sure=true;
+   if(m&&m.sure){if(!m.x.formats.includes('kindle')){const mm=mergeInto(m.x,b);change([{t:'put',b:mm}]);kFmt.push(mm.title)}}
+   else{if(m){b.flag=b.flag||'checkedition'}if(S.lib.some(y=>y.id==b.id))b.id+='_'+Math.random().toString(36).slice(2,7);change([{t:'put',b}]);kAdd.push(b.title)}
+   kNew=x.updated||kNew;
+  }
+  if(!kStop)kNew=kb.reduce((m,x)=>(x.updated||'')>m?x.updated:m,kNew);
+  cfg.rbSince=kNew;cfg.rwLast=Date.now();ls.set(K_CFG,cfg);
+  added.push(...kAdd);fmt.push(...kFmt);const kn=kAdd.length+kFmt.length;
   const n=added.length+fmt.length;
-  if(n)toast(`From Reader: ${added.length?pl(added.length,'new book'):''}${added.length&&fmt.length?', ':''}${fmt.length?pl(fmt.length,'book')+' now in Reader too':''}`);
-  else if(manual)toast('Reader: nothing new');
+  if(n)toast(`From Readwise: ${added.length?pl(added.length,'new book'):''}${added.length&&fmt.length?', ':''}${fmt.length?pl(fmt.length,'format')+' added to books you have':''}`);
+  else if(manual)toast('Readwise: nothing new');
  }catch(e){if(manual||/token/.test(e.message))toast(e.message)}
  finally{rwBusy=false;if($('setbox').classList.contains('on'))rwInfoShow()}
 }
@@ -1708,7 +1737,7 @@ function boot(){
 }
 /* ---------- Self-update (as Screen Log v3.3) ----------
    Bump BUILD here AND in version.json on every deploy, in the same commit. */
-const BUILD='2026-12-21.2';
+const BUILD='2026-12-21.3';
 async function checkUpdate(){
  if(window.RT_TEST)return;
  try{
@@ -1755,7 +1784,7 @@ $('lockNow').onclick=()=>{try{sessionStorage.removeItem(K_UNLOCK)}catch(e){}cfg.
 $('forget').onclick=async()=>{if(hasPending()&&!await ask('Unsaved changes','Some changes have not reached GitHub yet and will be lost. Forget this device anyway?','Forget'))return;if(!hasPending()&&!await ask('Forget this device?','This clears your passcode, token, Google Books key and cached copy from this browser. Your data on GitHub is untouched.','Forget'))return;[K_CFG,K_CACHE].forEach(ls.del);try{sessionStorage.clear()}catch(e){}location.reload()};
 $('goImport').onclick=openImport;
 $('goRw').onclick=()=>{if(!cfg.rwToken){$('rwInfo').textContent='Add your Readwise access token below first.';$('uRw').focus();return}syncReader(true)};
-$('rwOff').onclick=async()=>{if(!cfg.rwToken){toast('No Readwise token on this device');return}if(!await ask('Remove Readwise token?','New Reader books will stop being added on this device. You can add the token again later.','Remove'))return;delete cfg.rwToken;ls.set(K_CFG,cfg);rwInfoShow();toast('Readwise token removed')};
+$('rwOff').onclick=async()=>{if(!cfg.rwToken){toast('No Readwise token on this device');return}if(!await ask('Remove Readwise token?','New Reader and Kindle books will stop being added on this device. You can add the token again later.','Remove'))return;delete cfg.rwToken;ls.set(K_CFG,cfg);rwInfoShow();toast('Readwise token removed')};
 $('edPick').onclick=()=>{$('edFile').value='';$('edFile').click()};
 $('edFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;$('edErr').textContent='';try{ED.cover=await shrinkImage(f);drawEdCover()}catch(err){$('edErr').textContent=err.message}};
 $('edLGo').onclick=async()=>{const u=$('edL').value.trim();$('edErr').textContent='';if(!/^https?:\/\/\S+$/.test(u)){$('edErr').textContent='Paste a full web address starting https://';return}$('edLGo').disabled=true;$('edSave').disabled=true;$('edLGo').textContent='Checking…';const w=await probeImg(u);$('edLGo').disabled=false;$('edSave').disabled=false;$('edLGo').textContent='Use link';if(!ED)return;if(!w){$('edErr').textContent="That link didn't load as an image. Copy the image address itself, not the page address.";return}ED.cover=u;drawEdCover()};
