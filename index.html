@@ -340,6 +340,11 @@ details.more2 summary{cursor:pointer;font-weight:600;font-size:14px;margin:16px 
 .edrow{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .edlink{display:flex;gap:8px}.edlink input{flex:1}
 .field textarea{width:100%;border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:10px 12px;font:16px/1.5 Inter,system-ui,sans-serif;resize:vertical}
+.reason{white-space:pre-wrap;overflow-wrap:anywhere;border-left:3px solid var(--acc);padding:2px 0 2px 13px;font-size:16px;line-height:1.55;margin:8px 0 12px}
+.whyField{margin:14px 0}.whyField label{display:block;font-weight:600;font-size:14px;margin-bottom:6px}
+.whyField small{color:var(--mute);font-weight:400}
+#intentPanel{scroll-margin-top:18px}#intentPanel .lnk{min-height:32px}
+#intentBox{z-index:71}#confirmbox{z-index:72}
 @media(max-width:560px){.edgrid{grid-template-columns:1fr}.edgrid>div:first-child{display:grid;grid-template-columns:100px 1fr;gap:12px;align-items:start}.edcv{margin-top:0}}
 /* notes: journal + writer share one look */
 .jtools{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:4px 0 6px;max-width:720px;margin-inline:auto}
@@ -490,6 +495,15 @@ details.more2 summary{cursor:pointer;font-weight:600;font-size:14px;margin:16px 
  </div>
 </div>
 
+<div class="modal" id="intentBox" role="dialog" aria-modal="true" aria-labelledby="intentTitle">
+ <div class="mb" style="width:min(470px,100%)">
+ <h2 id="intentTitle" style="margin:0 0 6px;font-size:20px">Reading intention</h2>
+ <p class="kvs" id="intentBook"></p>
+ <div class="field whyField"><label for="intentText">Why do I want to read this?</label>
+ <textarea id="intentText" rows="4" placeholder="What drew you to this book?"></textarea></div>
+ <div class="shelfrow" style="justify-content:flex-end"><button class="lnk" id="intentRemove" style="margin-right:auto" hidden>Remove</button><button class="ib" id="intentCancel">Cancel</button><button class="ib primary" id="intentSave">Save</button></div>
+ </div>
+</div>
 <div class="modal" id="confirmbox" role="alertdialog" aria-modal="true" aria-labelledby="cTitle">
  <div class="mb" style="width:min(440px,100%)">
   <h2 id="cTitle" style="margin:0 0 8px;font-size:20px"></h2>
@@ -500,7 +514,7 @@ details.more2 summary{cursor:pointer;font-weight:600;font-size:14px;margin:16px 
 <div class="writer" id="writer" hidden role="dialog" aria-modal="true" aria-labelledby="wTitle">
  <div class="wbar"><button class="ib primary" id="wDone">Done</button><span class="grow"></span><span class="kvs" id="wStat"></span><span class="kvs" id="wCount">0 words</span></div>
  <div class="wstrip" id="wStrip"></div>
- <div class="wcol"><h1 id="wTitle"></h1><p class="jmeta" id="wMeta"></p>
+ <div class="wcol"><h1 id="wTitle"></h1><p class="jmeta" id="wMeta"></p><div id="wWhy" hidden><strong>Reading intention</strong><p class="reason" id="wReason"></p></div>
   <textarea id="wText" placeholder="Write about it…" aria-label="Note"></textarea>
   <p class="hint">Blank line for a new paragraph · *italics* · **bold** · start a line with &gt; for a quote</p>
  </div>
@@ -529,8 +543,84 @@ details.more2 summary{cursor:pointer;font-weight:600;font-size:14px;margin:16px 
 const GB='https://www.googleapis.com/books/v1',OL='https://openlibrary.org',OLC='https://covers.openlibrary.org',GH='https://api.github.com';
 const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const MONL=['January','February','March','April','May','June','July','August','September','October','November','December'];
-const SH={want:'Want to read',owned:'Owned',reading:'Currently reading',read:'Read',dnf:"Didn't finish"};
+const SH={unread:'Unread',want:'Want to read',owned:'Owned',reading:'Currently reading',read:'Read',dnf:"Didn't finish"};
 const SH_ORDER=['want','owned','reading','read','dnf'];
+// Ownership is independent of progress. Legacy records require no bulk write.
+const defaultOwned=f=>['physical','kindle','reader'].includes(f);
+const owns=b=>b.owned??(b.shelf=='owned'||b.formats.some(defaultOwned));
+const ever=b=>owns(b)||!!b.former;
+const finished=b=>doneReads(b).some(r=>r.status=='read');
+const wanted=b=>b.shelf=='want'||(!!b.want&&['owned','unread'].includes(b.shelf));
+const onShelf=(b,s)=>s=='all'||(s=='owned'?owns(b):s=='want'?wanted(b):b.shelf==s);
+function ownership(b,value,former=false){
+ if(b.shelf=='owned')b.shelf=b.want?'want':'unread';
+ if(b.shelf=='want')delete b.want;
+ b.owned=value;
+ if(former&&!value)b.former=true;else delete b.former;
+ return b;
+}
+const pickOwned=p=>p.owned??(p.fmt?defaultOwned(p.fmt):p.shelf=='owned');
+const pickOn=(p,s)=>s=='owned'?pickOwned(p):s=='want'?wanted(p):p.shelf==s;
+const shelfLabel=p=>[pickOwned(p)?SH.owned:'',wanted(p)?SH.want:'',!['owned','want','unread'].includes(p.shelf)?SH[p.shelf]:''].filter(Boolean).join(' and ')||'All books';
+function shelfTap(p,s){
+ const owned=pickOwned(p);
+ if(s=='owned')p.owned=!owned;
+ else{
+  if(p.shelf=='owned'&&!p.fmt&&p.owned==null)p.owned=true;
+  p.shelf=pickOn(p,s)?'unread':s;
+  delete p.want;
+ }
+}
+const intention=b=>typeof b?.intention=='string'?b.intention.trim():'';
+function withIntention(b,value){
+ const updated={...b};
+ if(value.trim())updated.intention=value.trim();else delete updated.intention;
+ return updated;
+}
+function whyField(p,where){
+ return `<div class="field whyField"><label for="${where}Why">Why do I want to read this? <small>(optional)</small></label><textarea id="${where}Why" rows="2" data-why="${where}" placeholder="What drew you to this book?">${esc(p.intention||'')}</textarea></div>`;
+}
+function whyPanel(b){
+ const reason=intention(b);
+ return `<div id="intentPanel" class="dsec">${reason?`<h4>Reading intention</h4><p class="reason">${esc(reason)}</p>`:''}<button class="lnk" id="intentEdit">${reason?'Edit intention':'+ Add reading intention'}</button>${reason&&b.shelf=='read'?` · <button class="lnk" data-wr="${esc(b.id)}">${hasNote(b)?'Revisit your note':'Reflect in a note'}</button>`:''}</div>`;
+}
+function revealIntention(){
+ $('intentPanel')?.scrollIntoView({block:'nearest'});
+}
+let intentDraft=null;
+function editIntention(b,value=intention(b)){
+ intentDraft={id:b.id,original:intention(b)};
+ $('intentRemove').hidden=!intentDraft.original;$('intentBook').textContent=b.title;$('intentText').value=value;
+ $('intentBox').classList.add('on');$('intentText').focus();
+}
+function closeIntention(){
+ $('intentBox').classList.remove('on');intentDraft=null;$('intentText').value='';
+ $('intentEdit')?.focus();
+}
+async function saveIntention(remove=false){
+ const draft=intentDraft;if(!draft)return;
+ const value=remove?'':$('intentText').value.trim();
+ if(!value&&draft.original&&!await ask('Remove reading intention?','Your notes and reading history will stay.','Remove intention'))return;
+ const b=find(draft.id);
+ if(!b||intention(b)!==draft.original){toast('The book changed. Copy your text and reopen it.');return}
+ closeIntention();
+ if(value!==draft.original)put(withIntention(b,value));
+ revealIntention();
+}
+function applyPick(b,p){
+ if(intention(p))b.intention=intention(p);
+ b.shelf=wanted(p)?'want':p.shelf=='owned'?'unread':p.shelf;
+ delete b.want;
+ if(p.owned!=null||(!p.fmt&&p.shelf=='owned'))ownership(b,pickOwned(p));
+ return b;
+}
+const pills=b=>SH_ORDER.filter(s=>onShelf(b,s)).map(s=>`<span class="pill ${s}">${esc(SH[s])}</span>`).join('')||'<span class="pill">Unread</span>';
+
+
+
+
+
+
 const FMT={physical:'Physical',kindle:'Kindle',reader:'Reader',libby:'Libby',audiobook:'Audiobook'};
 const FMT_ORDER=Object.keys(FMT);
 const FMT_ICON={
@@ -663,12 +753,15 @@ function findMatch(b,exclude,list=S.lib){
 }
 function mergeInto(x,b){
  const m=JSON.parse(JSON.stringify(x));
+ if(ever(b)&&!owns(b)&&!owns(m))m.former=true;
+ if(b.owned===true&&m.owned==null)ownership(m,true);
  m.formats=FMT_ORDER.filter(f=>m.formats.includes(f)||b.formats.includes(f));
  m.isbns=[...new Set([...m.isbns,...b.isbns])];
  m.themes=[...new Set([...m.themes,...b.themes])];
  m.reads=[...m.reads,...b.reads].sort((p,q)=>(p.start||p.finish||'').localeCompare(q.start||q.finish||''));
  m.highlights=m.highlights||b.highlights;m.readwiseId=m.readwiseId||b.readwiseId;m.favourite=m.favourite||b.favourite;
  if(b.notes&&!m.notes)m.notes=b.notes;
+ if(intention(b)&&intention(m)!==intention(b))m.intention=[intention(m),intention(b)].filter(Boolean).join('\n\n');
  for(const k of ['googleId','olWork','cover','synopsis','publisher','pages'])if(!m[k]&&b[k])m[k]=b[k];
  if(!m.olAuthorKeys.length)m.olAuthorKeys=b.olAuthorKeys;
  if(b.added&&b.added<m.added)m.added=b.added;
@@ -708,11 +801,12 @@ function ovr(){return Object.assign({},DEFAULT_OVR,S.ovr)}
    current copy (older full-copy ops {t:'put',b} still work). This keeps big imports within browser storage. */
 // v1.0.15: record when each format was added (fAdded) and when the book was added (addedAt), so the newest additions sort first.
 function stampAdds(b){const old=S.lib.find(x=>x.id==b.id),now=new Date().toISOString();
+ if(old&&ever(old)&&!owns(b)&&b.owned==null)b.former=true;
  const when=!old&&b.added&&b.added<today()?b.added+'T00:00:00':now;
  b.fAdded=Object.assign({},old&&old.fAdded,b.fAdded);
  b.formats.forEach(f=>{if(!b.fAdded[f]&&!(old&&old.formats.includes(f)))b.fAdded[f]=old?now:when});
  if(!b.addedAt)b.addedAt=old&&old.addedAt||(old?'':when)}
-function change(ops){for(const o of ops){if(o.t=='put')stampAdds(o.b);applyOp(S.lib,o);S.pending.push(o.t=='put'?{t:'put',id:o.b.id}:{t:'del',id:o.id})}saveCache();rebuild();scheduleSave()}
+function change(ops,restoring=false){for(const o of ops){if(!restoring&&o.t=='put')stampAdds(o.b);applyOp(S.lib,o);S.pending.push(o.t=='put'?{t:'put',id:o.b.id}:{t:'del',id:o.id})}saveCache();rebuild();scheduleSave()}
 function replay(list,ops,local){for(const o of ops){if(o.t=='del'){applyOp(list,o);continue}const b=o.b?o.b:local.find(x=>x.id==o.id);if(b)applyOp(list,{t:'put',b})}}
 const put=b=>change([{t:'put',b}]);
 function setOverride(key,val){S.ovr[key]=val;S.ovrDirty=true;saveCache();scheduleSave()}
@@ -776,12 +870,13 @@ const dupFinish=(b,finish,skip)=>b.reads.some((r,j)=>j!==skip&&r.status!='readin
 const copy=b=>JSON.parse(JSON.stringify(b));
 
 /* ---------- View state ---------- */
-const st={shelf:'reading',year:'',months:new Set(),fmt:'',theme:'',cat:'',author:'',hl:false,fav:false,nt:false,q:'',pick:null};
+const st={unread:false,shelf:'reading',year:'',months:new Set(),fmt:'',theme:'',cat:'',author:'',hl:false,fav:false,nt:false,q:'',pick:null};
 let limit=150;
-function rebuild(){buildFilters();render();if(openId){if(S.lib.some(b=>b.id==openId))openDetail(openId,true);else closeDetail()}}
+function rebuild(){S.lib.forEach(reconcileProgress);buildFilters();render();if(openId){if(S.lib.some(b=>b.id==openId))openDetail(openId,true);else closeDetail()}}
 function matches(b,o={}){
  if(st.pick&&!st.pick.ids.has(b.id))return false;
- if(!o.noShelf&&st.shelf!='all'&&b.shelf!=st.shelf)return false;
+ if(!o.noShelf&&!onShelf(b,st.shelf))return false;
+ if(!o.noShelf&&st.shelf=='owned'&&st.unread&&finished(b))return false;
  if(!o.noDate&&(st.year||st.months.size)){
   if(!doneReads(b).some(r=>(!st.year||r.finish.slice(0,4)==st.year)&&(!st.months.size||st.months.has(+r.finish.slice(5,7)-1))))return false;
  }
@@ -819,7 +914,7 @@ const tile=b=>`<button class="tile" data-id="${esc(b.id)}"><div class="post">${c
 function row(b){
  const fd=doneReads(b).map(r=>r.finish).sort().pop(),cr=curRead(b);
  const when=b.shelf=='reading'&&cr?`since ${shortDate(cr.start)}`:fd&&(b.shelf=='read'||b.shelf=='dnf')?`${shortDate(fd)}${doneReads(b).find(r=>r.finish==fd).approx?' ≈':''}`:'';
- return `<button class="row" data-id="${esc(b.id)}"><div class="post">${cover(b)}</div><div><h4>${esc(b.title)}${b.favourite?`<span class="icn star" title="Favourite">${ICON_STAR}</span>`:''}${hasNote(b)?`<span class="icn pen" title="Has a note">${ICON_PEN}</span>`:''}${b.highlights?`<span class="icn" title="Has Readwise highlights">${ICON_HL}</span>`:''}</h4><p>${esc(b.authors.join(', '))}${b.published?' · '+esc(b.published):''}${b.formats.length?`<span class="rfm">${b.formats.map(f=>fi(f)).join('')}</span>`:''}</p></div><span class="d"><span class="pill ${b.shelf}">${esc(SH[b.shelf])}</span>${when?`<span>${esc(when)}</span>`:''}</span></button>`;
+ return `<button class="row" data-id="${esc(b.id)}"><div class="post">${cover(b)}</div><div><h4>${esc(b.title)}${b.favourite?`<span class="icn star" title="Favourite">${ICON_STAR}</span>`:''}${hasNote(b)?`<span class="icn pen" title="Has a note">${ICON_PEN}</span>`:''}${b.highlights?`<span class="icn" title="Has Readwise highlights">${ICON_HL}</span>`:''}</h4><p>${esc(b.authors.join(', '))}${b.published?' · '+esc(b.published):''}${b.formats.length?`<span class="rfm">${b.formats.map(f=>fi(f)).join('')}</span>`:''}</p></div><span class="d">${pills(b)}${when?`<span>${esc(when)}</span>`:''}</span></button>`;
 }
 function addKey(b){if(st.fmt)return (b.fAdded&&b.fAdded[st.fmt])||b.added||'';return [b.added||'',b.addedAt||'',...Object.values(b.fAdded||{})].sort().pop()}
 function sorted(items){
@@ -853,7 +948,7 @@ function render(){
  [...$('fFav').children].forEach(b=>b.setAttribute('aria-pressed',String(st.fav)==String(b.dataset.fv=='1')));
  [...$('fNt').children].forEach(b=>b.setAttribute('aria-pressed',String(st.nt)==String(b.dataset.nt=='1')));
  const base=S.lib.filter(b=>matches(b,{noShelf:1}));
- $('shelves').innerHTML=[...SH_ORDER,'all'].map(s=>`<button class="shelf" data-sh="${s}" aria-pressed="${st.shelf==s}">${s=='all'?'All':esc(SH[s])}<b>${(s=='all'?base:base.filter(b=>b.shelf==s)).length}</b></button>`).join('');
+ $('shelves').innerHTML=[...SH_ORDER,'all'].map(s=>`<button class="shelf" data-sh="${s}" aria-pressed="${st.shelf==s}">${s=='all'?'All':esc(SH[s])}<b>${base.filter(b=>onShelf(b,s)).length}</b></button>`).join('');
  if(!S.lib.length){
   $('summary').innerHTML='';$('flags').hidden=true;$('active').innerHTML='';$('shead').innerHTML='';
   $('out').innerHTML=`<div class="empty"><h3>No books yet</h3><p class="kvs">Tap <b>+ Add</b> to search for a book and put it on a shelf.</p></div>`;render.more=false;return;
@@ -867,8 +962,8 @@ function render(){
  $('active').innerHTML=act.map(([k,l])=>`<button class="chip" data-x="${k}">${esc(l)} ✕</button>`).join('');
  $('fCount').textContent=act.length?`(${act.length})`:'';
  const items=sorted(S.lib.filter(b=>matches(b)));
- const total=st.shelf=='all'?S.lib.length:S.lib.filter(b=>b.shelf==st.shelf).length;
- $('shead').innerHTML=`<h3>${st.shelf=='all'?'All books':esc(SH[st.shelf])}</h3><span class="stat">${items.length!=total?`${items.length} of ${pl(total,'book')}`:pl(total,'book')}</span><span class="grow"></span>${st.shelf=='owned'?`<label class="stat" for="sortSel">Sort</label><select id="sortSel"><option value="new">Newest added first</option><option value="old">Longest waiting first</option><option value="title">Title</option><option value="author">Author</option></select>`:''}`;
+ const total=S.lib.filter(b=>onShelf(b,st.shelf)).length;
+ $('shead').innerHTML=`<h3>${st.shelf=='all'?'All books':esc(SH[st.shelf])}</h3><span class="stat">${items.length!=total?`${items.length} of ${pl(total,'book')}`:pl(total,'book')}</span><span class="grow"></span>${st.shelf=='owned'?`<button class="chip" data-unread="1" aria-pressed="${st.unread}">Unread</button><label class="stat" for="sortSel">Sort</label><select id="sortSel"><option value="new">Newest added first</option><option value="old">Longest waiting first</option><option value="title">Title</option><option value="author">Author</option></select>`:''}`;
  if(st.shelf=='owned')$('sortSel').value=pref.sort;
  if(pref.view=='notes'){renderJournal(items.sort((a,b)=>noteDate(b).localeCompare(noteDate(a))));return}
  if(!items.length){$('out').innerHTML=`<div class="status">${total?'Nothing on this shelf matches those filters.':'Nothing on this shelf yet.'}</div>`;render.more=false;return}
@@ -886,9 +981,9 @@ new IntersectionObserver(es=>{if(es[0].isIntersecting&&render.more){limit+=150;r
 /* ---------- Detail drawer (spec 6.6) ---------- */
 let openId=null,editRead=null,synOpen=false;
 const find=id=>S.lib.find(b=>b.id==id);
-function readLine(r){
+function readLine(r,paused=false){
  const a=r.approx?' (approx.)':'';
- if(r.status=='reading')return `Reading since ${niceDate(r.start)}${a}`;
+ if(r.status=='reading')return `${paused?'Started':'Reading since'} ${niceDate(r.start)}${a}`;
  const lab=r.status=='dnf'?"Didn't finish":'Read';
  return r.start&&r.start!=r.finish?`${lab}: ${shortDate(r.start)} to ${shortDate(r.finish)}${a}`:`${lab}: finished ${niceDate(r.finish)}${a}`;
 }
@@ -901,10 +996,13 @@ function openDetail(id,keep){
  $('drawer').innerHTML=`<button class="ib close" id="dclose" aria-label="Close">✕</button>
  <div class="dtop"><div class="post">${cover(b)}</div><div><h2>${esc(b.title)}</h2>${b.subtitle?`<div class="ot">${esc(b.subtitle)}</div>`:'<div style="height:8px"></div>'}<div class="au">${b.authors.map(a=>`<button class="lnk" data-fa="${esc(a)}">${esc(a)}</button>`).join(', ')||'<span class="kvs">Author unknown</span>'}</div><div class="meta" style="margin-top:8px">${meta.map(m=>`<span>${esc(m)}</span>`).join('')}</div><p class="meta" style="margin-top:8px"><span>Added ${niceDate(b.added)}</span></p></div></div>
  <div class="dbody">
+  ${whyPanel(b)}
   ${hasNote(b)?`<div class="dsec"><h4>Your note</h4><div class="prose dnote">${md(b.note.text)}</div></div>`:''}
-  <div class="dsec"><h4>Shelf</h4><div class="shelfrow">${SH_ORDER.map(s=>`<button class="chip" data-ss="${s}" aria-pressed="${b.shelf==s}">${esc(SH[s])}</button>`).join('')}</div></div>
-  <div class="dsec"><h4>Reads</h4>${b.reads.length?`<ul class="reads">${order.map(([r,i])=>`<li><span class="what">${esc(readLine(r))}</span><button class="ib" data-re="${i}">Edit dates</button><button class="ib" data-rd="${i}">Remove</button>${editRead===i?editForm(r,i):''}</li>`).join('')}</ul>`:'<p class="kvs" style="margin:0">Not started. Move it to Currently reading when you start.</p>'}${canReread?`<div style="margin-top:8px"><button class="ib" data-act="reread" data-e="${esc(b.id)}">Start a reread</button></div>`:''}</div>
-  <div class="dsec"><h4>Formats you have</h4><div class="fmtrow">${FMT_ORDER.map(f=>`<button class="chip" data-tf="${f}" aria-pressed="${b.formats.includes(f)}">${fi(f)} ${FMT[f]}</button>`).join('')}</div></div>
+  <div class="dsec"><h4>Shelf</h4><div class="shelfrow">${SH_ORDER.map(s=>`<button class="chip" data-ss="${s}" aria-pressed="${onShelf(b,s)}">${esc(SH[s])}</button>`).join('')}</div><p class="hint">Choose one reading status. Owned can be selected separately. Tap Read, Currently reading or Didn’t finish again to review the latest entry.</p>
+  <div class="shelfrow">${!owns(b)?`<button class="chip" data-history="never" aria-pressed="${!b.former}">Never owned</button><button class="chip" data-history="former" aria-pressed="${!!b.former}">Previously owned</button>`:''}</div>
+  <p class="hint">${b.owned==null?'Ownership follows your formats. Select Owned for a purchased audiobook.':'Ownership set manually. <button class="lnk" data-history="auto">Use format defaults</button>'}</p></div>
+  <div class="dsec"><h4>Reads</h4>${b.reads.length?`<ul class="reads">${order.map(([r,i])=>`<li><span class="what">${esc(readLine(r,b.manualShelf))}</span><button class="ib" data-re="${i}">Edit dates</button><button class="ib" data-rd="${i}">Remove</button>${editRead===i?editForm(r,i):''}</li>`).join('')}</ul>`:'<p class="kvs" style="margin:0">Not started. Move it to Currently reading when you start.</p>'}${canReread?`<div style="margin-top:8px"><button class="ib" data-act="reread" data-e="${esc(b.id)}">Start a reread</button></div>`:''}</div>
+  <div class="dsec"><h4>Formats</h4><div class="fmtrow">${FMT_ORDER.map(f=>`<button class="chip" data-tf="${f}" aria-pressed="${b.formats.includes(f)}">${fi(f)} ${FMT[f]}</button>`).join('')}</div></div>
   <div class="dsec"><h4>Themes</h4><div class="themes">${b.themes.map(t=>`<span class="chip"><button class="lnk" data-fth="${esc(t)}">${esc(t)}</button><button class="lnk" data-rt="${esc(t)}" aria-label="Remove theme ${esc(t)}">✕</button></span>`).join('')}<input id="thIn" list="themeList" placeholder="Add a theme" autocomplete="off"><datalist id="themeList">${[...new Set(S.lib.flatMap(x=>x.themes))].sort().map(t=>`<option value="${esc(t)}">`).join('')}</datalist><button class="ib" id="thAdd" style="height:36px">Add</button></div></div>
   ${b.synopsis?`<div class="dsec"><h4>Synopsis</h4><p class="syn${synOpen||b.synopsis.length<500?'':' clip'}">${esc(b.synopsis)}</p>${!synOpen&&b.synopsis.length>=500?'<button class="more" id="synMore">Read more</button>':''}</div>`:''}
   <div class="dsec"><dl class="kv">${b.categories.length?`<dt>Categories</dt><dd>${b.categories.map(c=>`<button class="lnk" data-fc="${esc(c)}">${esc(c)}</button>`).join(', ')}</dd>`:''}${b.isbns.length?`<dt>ISBN</dt><dd>${esc(b.isbns.join(', '))}</dd>`:''}</dl></div>
@@ -919,7 +1017,51 @@ function closeDetail(){$('drawer').classList.remove('open');$('dscrim').classLis
 function ask(title,text,yes='OK'){return new Promise(res=>{$('cTitle').textContent=title;$('cText').textContent=text;$('cYes').textContent=yes;$('confirmbox').classList.add('on');$('cYes').focus();const done=v=>{$('confirmbox').classList.remove('on');$('cYes').onclick=$('cNo').onclick=null;res(v)};$('cYes').onclick=()=>done(true);$('cNo').onclick=()=>done(false)})}
 function askFormat(title,text){return new Promise(res=>{$('fmtTitle').textContent=title;$('fmtText').textContent=text||'';$('fmtChoices').innerHTML=FMT_ORDER.map(f=>`<button class="chip" data-pf="${f}">${fi(f)} ${FMT[f]}</button>`).join('');$('fmtbox').classList.add('on');const done=v=>{$('fmtbox').classList.remove('on');$('fmtChoices').onclick=$('fmtNo').onclick=null;res(v)};$('fmtChoices').onclick=e=>{const t=e.target.closest('[data-pf]');if(t)done(t.dataset.pf)};$('fmtNo').onclick=()=>done(null)})}
 let toastT;
-function toast(t,undo){$('toastTxt').textContent=t;$('toastBtn').hidden=!undo;$('toastBtn').onclick=()=>{undo();$('toast').classList.remove('on')};$('toast').classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>$('toast').classList.remove('on'),undo?6000:2600)}
+function toast(t,undo,ms=6000){
+ const bar=$('toast'),btn=$('toastBtn');
+ clearTimeout(toastT);
+ const close=()=>{bar.classList.remove('on');btn.onclick=null};
+ $('toastTxt').textContent=t;btn.hidden=!undo;
+ btn.onclick=undo?()=>{clearTimeout(toastT);close();undo()}:null;
+ bar.classList.add('on');toastT=setTimeout(close,undo?ms:2600);
+}
+// Prefer an active read, otherwise the latest finish. A tie goes to the later entry.
+function progressIndex(b){
+ let last=-1;
+ b.reads.forEach((r,i)=>{
+  if(r.status=='reading')last=i;
+  else if(r.finish&&(last<0||(b.reads[last].status!='reading'&&r.finish>=b.reads[last].finish)))last=i;
+ });
+ return last;
+}
+function reconcileProgress(b){
+ const i=progressIndex(b);
+ if(b.shelf=='owned'&&b.owned==null)b.owned=true;
+ // A deliberate shelf change can leave earlier sessions in the reading log.
+ if(b.manualShelf&&['want','unread'].includes(b.shelf)&&i>=0){delete b.want;return}
+ delete b.manualShelf;
+ if(i>=0)b.shelf=b.reads[i].status;
+ else if(wanted(b))b.shelf='want';
+ else if(['reading','read','dnf'].includes(b.shelf))b.shelf='unread';
+ delete b.want;
+}
+const sameValue=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+function saveStatus(before,next,message){
+ if(!sameValue(find(before.id),before)){toast('Book changed. Please try again.');return}
+ reconcileProgress(next);
+ editRead=null;put(next);
+ if(openId===next.id&&((!wanted(before)&&wanted(next))||(intention(next)&&before.shelf!==next.shelf&&['reading','read'].includes(next.shelf))))revealIntention();
+ const after=copy(next);
+ // Restore just the fields changed by this action, including automatic format timestamps.
+ const keys=[...new Set([...Object.keys(before),...Object.keys(after)])].filter(k=>!sameValue(before[k],after[k]));
+ toast(message,()=>{
+  const current=find(before.id);
+  if(!current||keys.some(k=>!sameValue(current[k],after[k]))){toast('Book changed. Undo is no longer available.');return}
+  const restored=copy(sameValue(current,after)?before:current);
+  for(const k of keys){if(k in before)restored[k]=before[k];else delete restored[k]}
+  editRead=null;change([{t:'put',b:restored}],true);toast('Undone');
+ },8000);
+}
 
 /* ---------- Shelf moves (spec 4.3-4.4) ---------- */
 // Returns the changed copy of the book, or null if Ola cancelled.
@@ -938,15 +1080,37 @@ async function moved(b,to){
    if(dupFinish(nb,t)&&!await ask('Already finished today',`“${b.title}” already has a read finished today. Keep both reads?`,'Keep both'))return null;
    nb.reads.push({start:t,finish:t,status:to,approx:false});
   }
- }else{
-  if(cur){if(!await ask('Stop this read?',`The read you started on ${niceDate(cur.start)} will be removed, because ${SH[to]} books have no read in progress.`,'Stop read'))return null;nb.reads=nb.reads.filter(r=>r!==cur)}
-  if(to=='owned'&&!nb.formats.length){const f=await askFormat('Which format do you own?',`“${b.title}” is moving to Owned.`);if(!f)return null;nb.formats=[f]}
+
+
+
  }
- nb.shelf=to;return nb;
+ if(b.shelf=='owned'&&b.owned==null&&!b.formats.some(defaultOwned))nb.owned=true;
+ nb.shelf=to;
+ delete nb.want;
+ return nb;
 }
 async function setShelf(id,to){
- const b=find(id);if(!b)return;const nb=await moved(b,to);if(!nb)return;
- put(nb);toast(to=='read'?`Marked as read today. Use Edit dates if it was another day.`:to=='dnf'?`Marked as didn't finish today.`:to=='reading'?`Started today: ${b.title}`:`Moved to ${SH[to]}`);
+ const b=find(id);if(!b)return;
+ if(['reading','read','dnf'].includes(to)&&b.shelf==to){
+  const i=progressIndex(b);
+  if(i>=0)return removeRead(i,id);
+  const nb=copy(b);reconcileProgress(nb);saveStatus(b,nb,'Reading status corrected');return
+ }
+ if(to=='owned'){
+  const nb=ownership(copy(b),!owns(b),owns(b));
+  if(nb.owned&&!nb.formats.length){const f=await askFormat('Which format do you own?',b.title);if(!f)return;nb.formats=[f]}
+  saveStatus(b,nb,nb.owned?'Added to Owned':'Marked as previously owned. Reading history kept.');return
+ }
+ if(to=='want'){
+  const nb=copy(b),was=wanted(b);
+  if(nb.shelf=='owned'&&nb.owned==null)nb.owned=true;
+  nb.shelf=was?'unread':'want';
+  nb.manualShelf=true;
+  delete nb.want;
+  saveStatus(b,nb,was?'Removed from Want to read':'Added to Want to read');return
+ }
+ const nb=await moved(b,to);if(!nb)return;
+ saveStatus(b,nb,to=='read'?'Marked as read':to=='dnf'?"Marked as didn’t finish":'Started reading');
 }
 
 /* ---------- Actions ---------- */
@@ -955,7 +1119,7 @@ async function act(kind,id){
  if(kind=='fav'){put({...copy(b),favourite:!b.favourite});toast(b.favourite?'Removed from favourites':'Added to favourites');return}
  if(kind=='hl'){put({...copy(b),highlights:!b.highlights});toast(b.highlights?'Highlights flag removed':'Marked as having Readwise highlights');return}
  if(kind=='reread'){
-  const nb=copy(b);nb.reads.push({start:today(),finish:null,status:'reading',approx:false});nb.shelf='reading';put(nb);toast('Reread started today');return;
+  const nb=copy(b);nb.reads.push({start:today(),finish:null,status:'reading',approx:false});if(b.shelf=='owned')nb.owned=true;nb.shelf='reading';delete nb.want;saveStatus(b,nb,'Reread started today');return;
  }
  if(kind=='keep'){const nb=copy(b);nb.flag=null;put(nb);toast('Kept: '+b.title);return}
  if(kind=='merge'){const m=findMatch(b,b.id);if(!m)return;const merged=mergeInto(m.x,b);merged.flag=null;change([{t:'put',b:merged},{t:'del',id:b.id}]);if(openId==b.id)openDetail(merged.id);toast(`Merged into “${m.x.title}”`);return}
@@ -967,9 +1131,9 @@ async function toggleFormat(id,f){
  const b=find(id);if(!b)return;const nb=copy(b);
  if(nb.formats.includes(f)){
   nb.formats=nb.formats.filter(x=>x!=f);
-  if(!nb.formats.length&&b.shelf=='owned'&&!await ask('No formats left',`“${b.title}” is on your Owned shelf. Remove ${FMT[f]} anyway? It will stay on Owned with no format.`,'Remove'))return;
+  if(!nb.formats.length&&owns(b)&&!await ask('No formats left',`“${b.title}” is on your Owned shelf. Remove ${FMT[f]} anyway? Check ownership afterwards.`,'Remove'))return;
  }else nb.formats=FMT_ORDER.filter(x=>x==f||nb.formats.includes(x));
- put(nb);
+ if(owns(b)!=owns(nb))saveStatus(b,nb,'Format and ownership updated');else put(nb);
 }
 function saveReadEdit(i){
  const b=find(openId);if(!b)return;const r=b.reads[i];if(!r)return;
@@ -978,15 +1142,19 @@ function saveReadEdit(i){
  if(s&&f&&f<s){toast('The finish date is before the start date');return}
  const go=async()=>{
   if(f&&f!=r.finish&&dupFinish(b,f,i)&&!await ask('Same finish date',`Another read of “${b.title}” also finished on ${niceDate(f)}. Keep both reads?`,'Keep both'))return;
-  const nb=copy(b);Object.assign(nb.reads[i],{start:s,approx:ap},r.status=='reading'?{}:{finish:f});editRead=null;put(nb);toast('Dates saved');
+  const nb=copy(b);Object.assign(nb.reads[i],{start:s,approx:ap},r.status=='reading'?{}:{finish:f});editRead=null;saveStatus(b,nb,'Dates saved');
  };go();
 }
-async function removeRead(i){
- const b=find(openId);if(!b)return;const r=b.reads[i];if(!r)return;
- if(!await ask('Remove this read?',`${readLine(r)}. The book stays on your shelves.`,'Remove read'))return;
- const nb=copy(b);nb.reads.splice(i,1);
- if(r.status=='reading'&&nb.shelf=='reading')nb.shelf=doneReads(nb).length?doneReads(nb).sort((p,q)=>p.finish.localeCompare(q.finish)).pop().status:(nb.formats.length?'owned':'want');
- editRead=null;put(nb);toast('Read removed');
+async function removeRead(i,id=openId){
+ const b=find(id);if(!b)return;const r=b.reads[i];if(!r)return;
+ const nb=copy(b);nb.reads.splice(i,1);reconcileProgress(nb);
+ const status=SH[nb.shelf];
+ const active=r.status=='reading';
+ if(!await ask(active?'Remove this reading session?':'Remove this reading entry?',`“${b.title}” · ${readLine(r,b.manualShelf)}. Status afterwards: ${status}. Your book, notes and other entries will stay.`,active?'Remove session':'Remove entry'))return;
+ saveStatus(b,nb,active?'Reading session cancelled':'Reading entry removed');
+
+
+
 }
 function addTheme(){
  const b=find(openId),v=$('thIn').value.trim();if(!b||!v)return;
@@ -1036,40 +1204,41 @@ function showPick(i){
  const m=findMatch(b);
  $('addSearch').hidden=true;$('addPick').hidden=false;
  const draw=()=>{const s=pickState;$('addPick').innerHTML=`<div class="pick"><div class="post">${cover(b)}</div><div><h3>${esc(b.title)}</h3><p class="kvs" style="margin:0">${esc(b.authors.join(', '))}${b.published?' · '+esc(b.published):''}</p>${m&&m.sure?`<p class="have" style="margin:6px 0 0">Already on your ${esc(SH[m.x.shelf])} shelf${m.x.formats.length?' as '+m.x.formats.map(f=>FMT[f]).join(', '):''}. Adding it again adds the format to that book.</p>`:''}
-  <span class="fl">Shelf</span><div class="shelfrow">${SH_ORDER.map(sh=>`<button class="chip" data-ps="${sh}" aria-pressed="${s.shelf==sh}">${esc(SH[sh])}</button>`).join('')}</div>
-  <span class="fl">Format ${s.shelf=='owned'?'':'<span style="font-weight:400">(optional)</span>'}</span><div class="fmtrow">${FMT_ORDER.map(f=>`<button class="chip" data-pfm="${f}" aria-pressed="${s.fmt==f}">${fi(f)} ${FMT[f]}</button>`).join('')}</div>
-  <div class="err" id="pickErr"></div>
-  <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="ib primary" id="pickGo">Add to ${esc(SH[s.shelf])}</button><button class="ib" id="pickBack">Back to results</button></div></div></div>`};
+  <span class="fl">Shelf · Choose one status, plus Owned if applicable</span><div class="shelfrow">${SH_ORDER.map(sh=>`<button class="chip" data-ps="${sh}" aria-pressed="${pickOn(s,sh)}">${esc(SH[sh])}</button>`).join('')}</div>
+  <span class="fl">Format ${pickOwned(s)?'':'<span style="font-weight:400">(optional)</span>'}</span><div class="fmtrow">${FMT_ORDER.map(f=>`<button class="chip" data-pfm="${f}" aria-pressed="${s.fmt==f}">${fi(f)} ${FMT[f]}</button>`).join('')}</div>
+  ${m&&m.sure?'':whyField(s,'add')}
+  <p class="hint">${s.fmt=='audiobook'?'Select Owned if purchased.':s.fmt=='physical'?'Switch off Owned for a borrowed copy.':'Tap Owned to override the format default.'}</p><div class="err" id="pickErr"></div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="ib primary" id="pickGo">Add to ${esc(shelfLabel(s))}</button><button class="ib" id="pickBack">Back to results</button></div></div></div>`};
  pickState.draw=draw;draw();
 }
 async function commitPick(btn){
  const s=pickState,r=ARES[s.i];if(!r)return;
- if(s.shelf=='owned'&&!s.fmt){$('pickErr').textContent='Choose the format you own.';return}
+ if(pickOwned(s)&&!s.fmt){$('pickErr').textContent='Choose the format you own.';return}
  btn.disabled=true;btn.textContent='Adding…';
  try{
-  const b=await completeBook(copy(r));b.id=makeId(b);b.source='search';b.added=today();b.shelf=s.shelf;b.formats=s.fmt?[s.fmt]:[];
+  const b=await completeBook(copy(r));b.id=makeId(b);b.source='search';b.added=today();applyPick(b,s);b.formats=s.fmt?[s.fmt]:[];
   const t=today();
   if(s.shelf=='reading')b.reads=[{start:t,finish:null,status:'reading',approx:false}];
   if(s.shelf=='read'||s.shelf=='dnf')b.reads=[{start:t,finish:t,status:s.shelf,approx:false}];
   const m=findMatch(b);
   if(m&&m.sure){
    const x=m.x;const newFmt=s.fmt&&!x.formats.includes(s.fmt);
-   if(!newFmt){$('addbox').classList.remove('on');openDetail(x.id);toast(`Already on your ${SH[x.shelf]} shelf`);return}
-   if(!await ask('Already in your library',`You already have “${x.title}”${x.formats.length?' as '+x.formats.map(f=>FMT[f]).join(', '):''}. Add ${FMT[s.fmt]}?`,`Add ${FMT[s.fmt]}`)){btn.disabled=false;btn.textContent=`Add to ${SH[s.shelf]}`;return}
+   if(!newFmt){$('addbox').classList.remove('on');openDetail(x.id);if(intention(b))editIntention(x,[intention(x),intention(b)].filter(Boolean).join('\n\n'));toast(`Already on your ${SH[x.shelf]} shelf`);return}
+   if(!await ask('Already in your library',`You already have “${x.title}”${x.formats.length?' as '+x.formats.map(f=>FMT[f]).join(', '):''}. Add ${FMT[s.fmt]}?`,`Add ${FMT[s.fmt]}`)){btn.disabled=false;btn.textContent=`Add to ${shelfLabel(s)}`;return}
    const merged=mergeInto(x,{...b,reads:[]});put(merged);$('addbox').classList.remove('on');openDetail(x.id);toast(`${FMT[s.fmt]} added to “${x.title}”`);return;
   }
   if(m)b.flag='checkedition';
   if(S.lib.some(x=>x.id==b.id))b.id+='_'+Date.now().toString(36);
-  put(b);$('addbox').classList.remove('on');st.shelf=s.shelf;limit=150;render();
-  toast(`Added to ${SH[s.shelf]}: ${b.title}${b.flag?' (check the edition)':''}`,()=>{change([{t:'del',id:b.id}]);toast('Undone')});
- }catch(e){btn.disabled=false;btn.textContent=`Add to ${SH[s.shelf]}`;$('pickErr').textContent="Couldn't add it: "+e.message}
+  put(b);$('addbox').classList.remove('on');st.shelf=['owned','unread'].includes(s.shelf)?(owns(b)?'owned':wanted(b)?'want':'all'):s.shelf;st.unread=false;limit=150;render();
+  toast(`Added to ${shelfLabel(s)}: ${b.title}${b.flag?' (check the edition)':''}`,()=>{change([{t:'del',id:b.id}]);toast('Undone')});
+ }catch(e){btn.disabled=false;btn.textContent=`Add to ${shelfLabel(s)}`;$('pickErr').textContent="Couldn't add it: "+e.message}
 }
 // Looks up every unmatched book again; a book that now matches keeps its shelf, formats, reads, themes and notes (v1.0.14).
 async function lookAgain(btn){
  const list=S.lib.filter(b=>b.flag=='nomatch');if(!list.length)return;btn.disabled=true;let found=0,n=0;
  for(const x of list){btn.textContent=`Looking… ${++n} of ${list.length}`;
   try{const b=await lookup({title:x.title,authors:x.authors,isbn:x.isbns[0]});if(b.flag=='nomatch')continue;
-   const keep=['id','shelf','formats','added','reads','favourite','notes','note','highlights','readwiseId','source','themes'];
+   const keep=['id','shelf','want','intention','owned','former','formats','added','reads','favourite','notes','note','highlights','readwiseId','source','themes'];
    const nb=Object.assign(b,Object.fromEntries(keep.map(k=>[k,copy(x)[k]])));nb.isbns=[...new Set([...x.isbns,...b.isbns])];
    const m=findMatch(nb,nb.id);nb.flag=m&&m.sure?'checkedition':null;put(nb);found++;
   }catch(e){}
@@ -1080,7 +1249,7 @@ async function useMatch(i,btn){
  const r=ARES[i],x=addMode.book;if(!r||!x)return;btn.disabled=true;
  try{
   const b=await completeBook(copy(r));
-  const keep=['id','shelf','formats','added','reads','favourite','notes','note','highlights','readwiseId','source','themes'];
+  const keep=['id','shelf','want','intention','owned','former','formats','added','reads','favourite','notes','note','highlights','readwiseId','source','themes'];
   const nb=Object.assign(b,Object.fromEntries(keep.map(k=>[k,copy(x)[k]])));nb.isbns=[...new Set([...x.isbns,...b.isbns])];nb.flag=null;
   put(nb);setOverride(ovrKey({isbn:x.isbns[0],title:x.title,authors:x.authors}),{gb:b.googleId});
   $('addbox').classList.remove('on');toast('Matched: '+nb.title);if(openId==x.id)openDetail(x.id);
@@ -1106,6 +1275,7 @@ $('iGo').onclick=async()=>{
   const b=await lookup({title:r.title||'',authors:r.authors||[],isbn:toIsbn13(r.isbn)});
   if(b.flag=='nomatch'){b.title=r.title||b.title;b.authors=r.authors||b.authors}
   Object.assign(b,{formats:FMT[r.format]?[r.format]:[],themes:[...new Set(r.themes||[])],highlights:!!r.highlights,readwiseId:r.readwiseId||null,added:/^\d{4}-\d{2}-\d{2}$/.test(r.added||'')?r.added:today(),source,shelf:SH[r.shelf]?r.shelf:'owned',reads:[]});
+  if(b.shelf=='owned'&&b.formats.length&&!b.formats.some(defaultOwned))b.shelf='unread';
   return b;
  },n=>prog(n,rows.length));
  const failed=built.filter(b=>b&&b.error).map(b=>b.row),ok=built.filter(b=>b&&!b.error);
@@ -1244,18 +1414,19 @@ function drawCard(){
  const already=m&&m.formats.includes(SC.fmt);
  $('scard').innerHTML=`<div class="scard"><div class="pick"><div class="post">${cover(b)}</div><div><h3>${esc(b.title)}</h3><p class="kvs" style="margin:0">${esc(b.authors.join(', '))}${b.published?' · '+esc(b.published):''}</p>
  ${m?`<p class="have">${already?`Already in your library as ${esc(FMT[SC.fmt])}.`:`You already have this${ownedAs?' on '+esc(ownedAs):''}. Add ${esc(FMT[SC.fmt].toLowerCase())}?`}</p>`:SC.unsure?`<p class="have">Similar to “${esc(SC.unsure.title)}” in your library (different edition). It will be added and flagged for you to check.</p>`:''}</div></div>
- ${m?'':`<span class="fl">Shelf</span><div class="shelfrow">${SH_ORDER.map(sh=>`<button class="chip" data-sps="${sh}" aria-pressed="${SC.shelf==sh}">${esc(SH[sh])}</button>`).join('')}</div>`}
+ ${m?'':`<span class="fl">Shelf · Choose one status, plus Owned if applicable</span><div class="shelfrow">${SH_ORDER.map(sh=>`<button class="chip" data-sps="${sh}" aria-pressed="${pickOn(SC,sh)}">${esc(SH[sh])}</button>`).join('')}</div>`}
  <span class="fl">Format</span><div class="fmtrow">${FMT_ORDER.map(f=>`<button class="chip" data-spf="${f}" aria-pressed="${SC.fmt==f}">${fi(f)} ${FMT[f]}</button>`).join('')}</div>
- <div class="sbtns" style="margin-top:14px"><button class="ib primary" id="scOk" ${already?'disabled':''}>${m?`Add ${esc(FMT[SC.fmt].toLowerCase())}`:'Add to batch'}</button><button class="ib" id="scSkip">Skip</button></div></div>`;
+ ${m?'':whyField(SC,'scan')}
+ ${m?'':'<p class="hint">Switch off Owned for a borrowed copy. Select Owned for a purchased audiobook.</p>'}<div class="sbtns" style="margin-top:14px"><button class="ib primary" id="scOk" ${already?'disabled':''}>${m?`Add ${esc(FMT[SC.fmt].toLowerCase())}`:'Add to batch'}</button><button class="ib" id="scSkip">Skip</button></div></div>`;
 }
 function addToBatch(){
  const s=SC;if(!s)return;
- BATCH.push({b:s.b,shelf:s.shelf,fmt:s.fmt,into:s.m?s.m.id:null,unsure:!!s.unsure,at:Date.now()});ls.set(K_BATCH,BATCH);
+ BATCH.push({b:s.b,intention:intention(s),shelf:s.shelf,owned:s.owned,fmt:s.fmt,into:s.m?s.m.id:null,unsure:!!s.unsure,at:Date.now()});ls.set(K_BATCH,BATCH);
  SC=null;drawCard();drawBatch();sStat(`Added to the batch (${BATCH.length}). Scan the next book.`);
 }
 function drawBatch(){
  if(!BATCH.length){$('sBatch').innerHTML='';return}
- $('sBatch').innerHTML=`<h3>This batch <span class="kvs" style="margin:0">${pl(BATCH.length,'book')}</span></h3>${BATCH.map((x,i)=>`<div class="bitem"><div class="post">${cover(x.b)}</div><div><b>${esc(x.b.title)}</b><span>${x.into?`Add ${esc(FMT[x.fmt])} to your copy`:`${esc(SH[x.shelf])} · ${esc(FMT[x.fmt])}`}</span></div><button class="ib" data-sbx="${i}" aria-label="Remove ${esc(x.b.title)} from the batch" style="height:36px">✕</button></div>`).join('')}
+ $('sBatch').innerHTML=`<h3>This batch <span class="kvs" style="margin:0">${pl(BATCH.length,'book')}</span></h3>${BATCH.map((x,i)=>`<div class="bitem"><div class="post">${cover(x.b)}</div><div><b>${esc(x.b.title)}</b><span>${x.into?`Add ${esc(FMT[x.fmt])} to your copy`:`${esc(shelfLabel(x))} · ${esc(FMT[x.fmt])}`}</span></div><button class="ib" data-sbx="${i}" aria-label="Remove ${esc(x.b.title)} from the batch" style="height:36px">✕</button></div>`).join('')}
  <div class="sbtns" style="margin-top:14px"><button class="ib primary" id="sSave">Save batch (${BATCH.length})</button></div><p class="hint">Saved books go to GitHub through the usual sync. Until you save, this batch stays on this phone.</p>`;
 }
 async function saveBatch(btn){
@@ -1263,7 +1434,7 @@ async function saveBatch(btn){
  const ops=[],t=today(),added=[];let fmts=0;
  for(const x of BATCH){
   if(x.into){const e=S.lib.find(b=>b.id==x.into)||(ops.find(o=>o.b&&o.b.id==x.into)||{}).b;if(e){const mm=mergeInto(e,{...x.b,formats:[x.fmt],reads:[],themes:[]});const i=ops.findIndex(o=>o.b&&o.b.id==mm.id);if(i>=0)ops[i]={t:'put',b:mm};else ops.push({t:'put',b:mm});fmts++;continue}}
-  const b=await completeBook(copy(x.b));b.id=makeId(b);b.source='scan';b.added=t;b.shelf=x.shelf;b.formats=[x.fmt];b.reads=[];
+  const b=await completeBook(copy(x.b));b.id=makeId(b);b.source='scan';b.added=t;applyPick(b,x);b.formats=[x.fmt];b.reads=[];
   if(x.shelf=='reading')b.reads=[{start:t,finish:null,status:'reading',approx:false}];
   if(x.shelf=='read'||x.shelf=='dnf')b.reads=[{start:t,finish:t,status:x.shelf,approx:false}];
   const m=findMatch(b,null,[...S.lib,...added]);if(m&&m.sure){const mm=mergeInto(m.x,b);ops.push({t:'put',b:mm});fmts++;continue}
@@ -1282,7 +1453,7 @@ function inline(h){return h.replace(/\*\*([^*\n]+)\*\*/g,'<strong>$1</strong>').
 function md(t){return t.trim().split(/\n\s*\n/).map(p=>{const L=p.split('\n');if(L.every(l=>/^>\s?/.test(l)))return `<blockquote>${inline(esc(L.map(l=>l.replace(/^>\s?/,'')).join('\n'))).replace(/\n/g,'<br>')}</blockquote>`;return `<p>${inline(esc(p)).replace(/\n/g,'<br>')}</p>`}).join('')}
 // Book notes: grouped and dated by when the note was last edited (books have no single "watched" date).
 const noteDate=x=>((x.note&&(x.note.edited||x.note.created))||'').slice(0,10);
-const noteMeta=x=>{const fd=doneReads(x).map(r=>r.finish).sort().pop();return [x.authors.join(', '),x.published,SH[x.shelf],x.formats.map(f=>FMT[f]).join(', '),fd?`finished ${niceDate(fd)}`:''].filter(Boolean).join(' · ')};
+const noteMeta=x=>{const fd=doneReads(x).map(r=>r.finish).sort().pop();return [x.authors.join(', '),x.published,SH_ORDER.filter(s=>onShelf(x,s)).map(s=>SH[s]).join(' · ')||'Unread',x.formats.map(f=>FMT[f]).join(', '),fd?`finished ${niceDate(fd)}`:''].filter(Boolean).join(' · ')};
 const J={select:false,picked:new Set()};
 function renderJournal(items){
  const n=items.length;
@@ -1298,6 +1469,7 @@ function openWriter(id){
  const saved=hasNote(x)?x.note.text:'';const draft=ls.get(P+'draft-'+id);
  W={id,saved,created:x.note&&x.note.created||null};
  $('wTitle').textContent=x.title;$('wMeta').textContent=noteMeta(x);
+ $('wWhy').hidden=!intention(x);$('wReason').textContent=intention(x);
  $('wStrip').style.backgroundImage=x.cover?`url('${String(x.cover).replace(/'/g,'%27')}')`:'none';
  $('wText').value=(draft&&draft.text!=null&&draft.text!==saved)?draft.text:saved;
  $('wStat').textContent=(draft&&draft.text!==saved)?'Restored unsaved draft':(saved?`Last edited ${new Date(x.note.edited||x.note.created).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})}`:'');
@@ -1351,7 +1523,7 @@ const sameAuthor=(a,name)=>fold(a).trim()==fold(name).trim()||(normA([a])==normA
 async function openAuthor(name){
  closeDetail();const mine=S.lib.filter(b=>b.authors.some(a=>sameAuthor(a,name)));
  AUTH={name,others:[]};$('authTitle').textContent=name;
- $('authMine').innerHTML=`<h3 style="margin:0 0 8px;font-size:16px">On your shelves <span class="kvs">${pl(mine.length,'book')}</span></h3>${mine.map(b=>`<div class="ares"><div class="post">${cover(b)}</div><div><h4>${esc(b.title)}</h4><p><span class="pill ${b.shelf}">${esc(SH[b.shelf])}</span> ${b.formats.map(f=>FMT[f]).join(', ')}${b.published?' · '+esc(b.published):''}</p></div><button class="ib" data-id="${esc(b.id)}">Open</button></div>`).join('')}<div style="margin-top:10px"><button class="ib" id="authFilter">Show them in the library</button></div>`;
+ $('authMine').innerHTML=`<h3 style="margin:0 0 8px;font-size:16px">On your shelves <span class="kvs">${pl(mine.length,'book')}</span></h3>${mine.map(b=>`<div class="ares"><div class="post">${cover(b)}</div><div><h4>${esc(b.title)}</h4><p>${pills(b)} ${b.formats.map(f=>FMT[f]).join(', ')}${b.published?' · '+esc(b.published):''}</p></div><button class="ib" data-id="${esc(b.id)}">Open</button></div>`).join('')}<div style="margin-top:10px"><button class="ib" id="authFilter">Show them in the library</button></div>`;
  $('authOther').innerHTML='<p class="kvs">Looking on Open Library…</p>';$('authbox').classList.add('on');
  try{
   let key=null;const one=mine.find(b=>b.authors.length==1&&b.olAuthorKeys&&b.olAuthorKeys.length==1);if(one)key=one.olAuthorKeys[0];
@@ -1403,10 +1575,10 @@ function openNumbers(y){
  const bars=`<div class="nbars" style="--n:${per.length}">${per.map(([m,a],i)=>`<button ${a.length?'':'disabled'} data-nk="${numSet('per'+i,`Finished in ${m}${Y?' '+Y:''}`,uniq(a))}" title="${m}: ${pl(a.length,'book')}" style="height:${Math.max(4,a.length/pmax*100)}%"></button>`).join('')}</div><div class="nlab" style="--n:${per.length}">${per.map(([m,a])=>`<span>${m}<br>${a.length}</span>`).join('')}</div>`;
  const dnfMonths=tally(uniq(dnf).map(b=>b),b=>doneReads(b).filter(r=>r.status=='dnf'&&inY(r)).map(r=>MONL[+r.finish.slice(5,7)-1]+(Y?'':' '+r.finish.slice(0,4))),12);
  // Antilibrary: themes bought (added to Owned in scope) against themes read (finished in scope)
- const bought=S.lib.filter(b=>b.formats.length&&(!Y||(b.added||'').slice(0,4)==Y));
+ const bought=S.lib.filter(b=>owns(b)&&(!Y||(b.added||'').slice(0,4)==Y));
  const tm={};bought.forEach(b=>b.themes.forEach(t=>{(tm[t]=tm[t]||{b:[],r:[]}).b.push(b)}));books.forEach(b=>b.themes.forEach(t=>{(tm[t]=tm[t]||{b:[],r:[]}).r.push(b)}));
  const trows=Object.entries(tm).sort((a,b)=>(b[1].b.length+b[1].r.length)-(a[1].b.length+a[1].r.length)||a[0].localeCompare(b[0])).slice(0,12);
- const themesTable=trows.length?`<div class="two"><span class="h">Theme</span><span class="h n">Bought</span><span class="h n">Read</span>${trows.map(([t,v],i)=>`<button data-nk="${numSet('tt'+i,'Theme: '+t,[...new Set([...v.b,...v.r])])}">${esc(t)}</button><span class="n">${v.b.length?`<button data-nk="${numSet('tb'+i,`Bought${Y?' in '+Y:''}: ${t}`,v.b)}">${v.b.length}</button>`:'0'}</span><span class="n">${v.r.length?`<button data-nk="${numSet('tr'+i,`Read${Y?' in '+Y:''}: ${t}`,v.r)}">${v.r.length}</button>`:'0'}</span>`).join('')}</div>`:'<p class="kvs">No themed books in this period.</p>';
+ const themesTable=trows.length?`<div class="two"><span class="h">Theme</span><span class="h n">Owned</span><span class="h n">Read</span>${trows.map(([t,v],i)=>`<button data-nk="${numSet('tt'+i,'Theme: '+t,[...new Set([...v.b,...v.r])])}">${esc(t)}</button><span class="n">${v.b.length?`<button data-nk="${numSet('tb'+i,`Owned${Y?' in '+Y:''}: ${t}`,v.b)}">${v.b.length}</button>`:'0'}</span><span class="n">${v.r.length?`<button data-nk="${numSet('tr'+i,`Read${Y?' in '+Y:''}: ${t}`,v.r)}">${v.r.length}</button>`:'0'}</span>`).join('')}</div>`:'<p class="kvs">No themed books in this period.</p>';
  // What he reads
  const fmtRows=[...FMT_ORDER,'none'].map(f=>{const bs=uniq(fin.filter(x=>(x.b.formats[0]||'none')==f));return [f,bs.length,bs]}).filter(r=>r[1]).sort((a,b)=>b[1]-a[1]);
  const authors=tally(fin.map(x=>x.b),b=>b.authors.slice(0,1));
@@ -1419,11 +1591,20 @@ function openNumbers(y){
  // Reading into writing
  const hl=books.filter(b=>b.highlights),noHl=books.filter(b=>!b.highlights),withNote=books.filter(hasNote),favs=books.filter(b=>b.favourite);
  const favThemes=tally(favs,b=>b.themes);
+ // A current inventory cannot be reconstructed for past years. Only completed reads use the year selector.
+ const owned=S.lib.filter(owns),readOwned=owned.filter(finished),unreadOwned=owned.filter(b=>!finished(b));
+ const never=books.filter(b=>!ever(b));
+ const inventory=(key,group,l,v=group.length)=>fig(v,l,group.length&&numSet(key,l,group));
  $('numTitle').textContent=`${label} in numbers`;
  $('numBody').innerHTML=`<div class="nyears">${[['','All years'],...years.map(y=>[y,y])].map(([v,l])=>`<button class="chip" data-ny="${v||'*'}" aria-pressed="${(Y||'')==v}">${l}</button>`).join('')}</div>
  <div class="big">${fig(fin.length,`books finished`,fin.length&&numSet('fin','Finished'+(Y?' in '+Y:''),books))}${fig(pages.toLocaleString('en-GB'),`pages${noPages?` (${noPages} without a page count)`:''}`)}${fig(dnfRate+'%',`didn't finish · ${dnf.length} of ${all.length}`,dnf.length&&numSet('dnf',"Didn't finish"+(Y?' in '+Y:''),uniq(dnf)))}${fig(rereadX.length,rereadX.length==1?'reread':'rereads',rereadX.length&&numSet('rr','Rereads'+(Y?' in '+Y:''),uniq(rereadX)))}</div>
+ <div class="nsec"><h3>Your library today</h3>
+ <div class="big">${inventory('own',owned,'books owned')}${inventory('ownRead',readOwned,'owned and read')}${inventory('ownUnread',unreadOwned,'owned and unread')}${inventory('ownPct',readOwned,'of your library read',owned.length?Math.round(100*readOwned.length/owned.length)+'%':'—')}</div>
+ <p class="hint">All years · Each title counts once. Unread means never finished, including books in progress.</p>
+ </div>
+ <div class="nsec"><h3>Borrowing and access</h3><div class="big">${inventory('never',never,'read but never owned'+(Y?' in '+Y:' · all years'))}</div><p class="hint">Based on recorded ownership. Previously owned books are excluded.</p></div>
  <div class="nsec"><h3>Volume</h3><section><h3 style="font-size:15px;margin:0 0 8px">Books finished by ${Y?'month':'year'}</h3>${bars}</section>${dnf.length?`<div class="ranks" style="margin-top:16px">${rank("Months you abandoned books",dnfMonths,'dm')}</div>`:''}</div>
- <div class="nsec"><h3>Antilibrary</h3><section><h3 style="font-size:15px;margin:0 0 8px">Themes bought against themes read</h3><p class="hint" style="margin:0 0 10px">Bought: books added to your shelves with a format${Y?' in '+Y:''}. Read: books finished${Y?' in '+Y:''}.</p>${themesTable}</section></div>
+ <div class="nsec"><h3>Antilibrary</h3><section><h3 style="font-size:15px;margin:0 0 8px">Themes owned against themes read</h3><p class="hint" style="margin:0 0 10px">Owned: books you own now, added${Y?' in '+Y:''}. Read: books finished${Y?' in '+Y:''}.</p>${themesTable}</section></div>
  <div class="nsec"><h3>What you read</h3>
   <div class="ranks">${rank('Formats',fmtRows,'fm',f=>f=='none'?'No format':FMT[f])}${rank('Top authors',authors,'au')}
    <section><h3>New and returning authors</h3><div class="rk"><button data-nk="${numSet('newA','By new authors',uniq(newA))}">New to you</button><em>${newA.length}</em><i><u style="width:${fin.length?Math.round(newA.length/fin.length*100):0}%"></u></i></div><div class="rk"><button data-nk="${numSet('retA','By returning authors',uniq(retA))}">Returning</button><em>${retA.length}</em><i><u style="width:${fin.length?Math.round(retA.length/fin.length*100):0}%"></u></i></div><p class="hint">An author is new if you hadn't finished one of their books before.</p></section>
@@ -1432,7 +1613,7 @@ function openNumbers(y){
  <p class="hint" style="margin-top:18px">Based on ${pl(all.length,'finished read')}${Y?' in '+Y:' across all years'} (${pl(books.length,'book')}). A reread counts again in the year it was finished. Formats use each book's first format. Tap any figure or name to see those books.</p>`;
  $('numbox').classList.add('on');
 }
-function pickFromNumbers(key){const p=NSETS[key];if(!p||!p.ids.size)return;$('numbox').classList.remove('on');clearAll();st.pick={label:'In numbers: '+p.label,ids:p.ids};st.shelf='all';limit=150;render();window.scrollTo({top:0});toast(pl(p.ids.size,'book'))}
+function pickFromNumbers(key){const p=NSETS[key];if(!p||!p.ids.size)return;$('numbox').classList.remove('on');clearAll();if(pref.view=='notes')setView('list');st.pick={label:'In numbers: '+p.label,ids:p.ids};st.shelf='all';limit=150;render();window.scrollTo({top:0});toast(pl(p.ids.size,'book'))}
 
 /* ---------- Edit book (backlog item agreed by Ola, 13 Dec 2026) ----------
    Edits the details and the cover. A picked image is shrunk to a small JPEG (max 400×600) and kept with the
@@ -1527,7 +1708,7 @@ function boot(){
 }
 /* ---------- Self-update (as Screen Log v3.3) ----------
    Bump BUILD here AND in version.json on every deploy, in the same commit. */
-const BUILD='2026-12-21.1';
+const BUILD='2026-12-21.2';
 async function checkUpdate(){
  if(window.RT_TEST)return;
  try{
@@ -1601,17 +1782,27 @@ $('fTheme').onchange=e=>{st.theme=e.target.value;limit=150;render()};
 $('fCat').onchange=e=>{st.cat=e.target.value;limit=150;render()};
 $('fAuthor').oninput=e=>{st.author=e.target.value.trim();limit=150;render()};
 let qt;$('q').oninput=e=>{clearTimeout(qt);qt=setTimeout(()=>{st.q=e.target.value.trim();limit=150;render()},150)};
-function clearAll(){Object.assign(st,{year:'',months:new Set(),fmt:'',theme:'',cat:'',author:'',hl:false,fav:false,nt:false,q:'',pick:null});['fTheme','fCat','fAuthor','q'].forEach(i=>$(i).value='');limit=150}
+function clearAll(){Object.assign(st,{unread:false,year:'',months:new Set(),fmt:'',theme:'',cat:'',author:'',hl:false,fav:false,nt:false,q:'',pick:null});['fTheme','fCat','fAuthor','q'].forEach(i=>$(i).value='');limit=150}
 $('clearF').onclick=()=>{clearAll();render()};
 // A tap on an author, theme or category in the detail panel shows every matching book on every shelf.
 function wholeLibrary(){clearAll();st.shelf='all';closeDetail()}
 document.addEventListener('change',e=>{const c=e.target.closest('[data-pick]');if(c){c.checked?J.picked.add(c.dataset.pick):J.picked.delete(c.dataset.pick);c.closest('.jn').classList.toggle('picked',c.checked);const n=J.picked.size;$('jExport').textContent=`Export ${n} to Word`;$('jExport').disabled=!n;return}if(e.target.id=='sortSel'){pref.sort=e.target.value;ls.set(K_PREF,pref);render()}});
+document.addEventListener('input',e=>{
+ const where=e.target.dataset.why;
+ if(where=='add'&&pickState)pickState.intention=e.target.value;
+ if(where=='scan'&&SC)SC.intention=e.target.value;
+});
 document.addEventListener('keydown',e=>{if(e.key=='Enter'&&e.target.id=='thIn'){e.preventDefault();addTheme()}});
 document.addEventListener('click',async e=>{
  const t=e.target.closest('button,a,summary');if(!t)return;const d=t.dataset;
+ if(t.id=='intentEdit'){editIntention(find(openId));return}
+ if(t.id=='intentCancel'){closeIntention();return}
+ if(t.id=='intentSave'||t.id=='intentRemove'){await saveIntention(t.id=='intentRemove');return}
  if(d.close){$(d.close).classList.remove('on');return}
  if(d.id){$('authbox').classList.remove('on');openDetail(d.id);return}
- if(d.sh){st.shelf=d.sh;limit=150;render();window.scrollTo({top:0});return}
+ if(d.history){const before=find(openId),b=copy(before);if(d.history=='auto'){delete b.owned;if(owns(b))delete b.former}else ownership(b,false,d.history=='former');saveStatus(before,b,'Ownership updated');return}
+ if(d.unread){st.unread=!st.unread;limit=150;render();return}
+ if(d.sh){st.unread=false;st.shelf=d.sh;limit=150;render();window.scrollTo({top:0});return}
  if(d.y){st.year=d.y=='*'?'':d.y;limit=150;render();return}
  if(d.m!=null){const m=+d.m;st.months.has(m)?st.months.delete(m):st.months.add(m);limit=150;render();return}
  if(d.bm!=null){const m=+d.bm,Y=$('summary').dataset.y;if(st.shelf=='read'&&st.year==Y&&st.months.has(m))st.months.delete(m);else{if(st.year!=Y||st.shelf!='read')st.months.clear();st.year=Y;st.shelf='read';st.months.add(m)}limit=150;render();return}
@@ -1642,11 +1833,11 @@ document.addEventListener('click',async e=>{
  if(d.act){act(d.act,d.e);return}
  if(t.id=='lookAgain'){lookAgain(t);return}
  if(d.ar!=null){addMode.mode=='find'?useMatch(+d.ar,t):showPick(+d.ar);return}
- if(d.ps){pickState.shelf=d.ps;pickState.draw();return}
+ if(d.ps){shelfTap(pickState,d.ps);pickState.draw();return}
  if(d.pfm){pickState.fmt=pickState.fmt==d.pfm?'':d.pfm;pickState.draw();return}
  if(t.id=='pickGo'){commitPick(t);return}
  if(t.id=='pickBack'){$('addPick').hidden=true;$('addSearch').hidden=false;return}
- if(d.sps){SC.shelf=d.sps;drawCard();return}
+ if(d.sps){shelfTap(SC,d.sps);drawCard();return}
  if(d.spf){SC.fmt=d.spf;drawCard();return}
  if(d.sbx!=null){BATCH.splice(+d.sbx,1);ls.set(K_BATCH,BATCH);drawBatch();return}
  if(d.sr!=null){if(SC){sStat('Add or skip the book on screen first.');return}const b=ARES[+d.sr];if(b){$('sRes').innerHTML='';completeBook(copy(b)).then(openCard)}return}
@@ -1660,8 +1851,8 @@ document.addEventListener('click',async e=>{
  if(t.id=='synMore'){synOpen=true;openDetail(openId,true);return}
  if(t.id=='dclose'){closeDetail();return}
 });
-document.querySelectorAll('.modal').forEach(m=>m.addEventListener('click',e=>{if(e.target===m&&!['confirmbox','fmtbox','importbox','editbox'].includes(m.id))m.classList.remove('on')}));
-document.addEventListener('keydown',e=>{if(e.key!='Escape')return;if(!$('writer').hidden)return closeWriter();if($('confirmbox').classList.contains('on'))return $('cNo').click();if($('fmtbox').classList.contains('on'))return $('fmtNo').click();const m=[...document.querySelectorAll('.modal.on')].pop();if(m)return m.classList.remove('on');if(openId)return closeDetail();closeF()});
+document.querySelectorAll('.modal').forEach(m=>m.addEventListener('click',e=>{if(e.target===m&&!['confirmbox','fmtbox','importbox','editbox','intentBox'].includes(m.id))m.classList.remove('on')}));
+document.addEventListener('keydown',e=>{if(e.key!='Escape')return;if(!$('writer').hidden)return closeWriter();if($('confirmbox').classList.contains('on'))return $('cNo').click();if($('fmtbox').classList.contains('on'))return $('fmtNo').click();if(intentDraft)return closeIntention();const m=[...document.querySelectorAll('.modal.on')].pop();if(m)return m.classList.remove('on');if(openId)return closeDetail();closeF()});
 window.addEventListener('pagehide',()=>{if(hasPending())saveAll()});
 boot();
 }
