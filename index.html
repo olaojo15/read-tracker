@@ -688,7 +688,25 @@ const authorOk=(cand,seed,pub)=>{if(!nameW(cleanAuthors(seed)).size)return true;
 const normA=a=>fold((a||[])[0]).trim().split(/\s+/).pop().replace(/[^a-z]/g,'');
 function toIsbn13(s){s=String(s||'').replace(/[^0-9Xx]/g,'');if(s.length==13&&/^97[89]/.test(s))return s;if(s.length==10){const c='978'+s.slice(0,9);let t=0;for(let i=0;i<12;i++)t+=(+c[i])*(i%2?3:1);return c+((10-t%10)%10)}return null}
 function htmlText(h){if(!h)return '';try{const d=new DOMParser().parseFromString(String(h).replace(/<br\s*\/?>/gi,'\n').replace(/<\/p>/gi,'\n\n'),'text/html');return d.body.textContent.replace(/\n{3,}/g,'\n\n').trim()}catch(e){return String(h)}}
-const cats=a=>[...new Set((a||[]).map(c=>c.split('/')[0].trim()).filter(Boolean))];
+// Categories (v1.0.23): one tidy list of BISAC top-level headings. Google sends BISAC paths ("Fiction / Literary"), sometimes in capitals,
+// and sometimes library subject headings ("Motion picture producers and directors"); these are mapped to BISAC or dropped.
+const BISAC=['Antiques & Collectibles','Architecture','Art','Bibles','Biography & Autobiography','Body, Mind & Spirit','Business & Economics','Comics & Graphic Novels','Computers','Cooking','Crafts & Hobbies','Design','Drama','Education','Family & Relationships','Fiction','Foreign Language Study','Games & Activities','Gardening','Health & Fitness','History','House & Home','Humor','Juvenile Fiction','Juvenile Nonfiction','Language Arts & Disciplines','Law','Literary Collections','Literary Criticism','Mathematics','Medical','Music','Nature','Performing Arts','Pets','Philosophy','Photography','Poetry','Political Science','Psychology','Reference','Religion','Science','Self-Help','Social Science','Sports & Recreation','Study Aids','Technology & Engineering','Transportation','Travel','True Crime','Young Adult Fiction','Young Adult Nonfiction'];
+const BISAC_L=Object.fromEntries(BISAC.map(c=>[c.toLowerCase(),c]));
+const CAT_MAP=[[/motion picture|film|cinema|television|screenplay|actors|theater|theatre/,'Performing Arts'],[/fiction|stories|novel|mystery|detective/,'Fiction'],
+ [/business|advertising|consumer|management|marketing|economic|entrepreneur|leadership|finance/,'Business & Economics'],
+ [/computer|software|artificial intelligence|web site|internet|natural language processing|programming|agile/,'Computers'],
+ [/design|diagram|visuali[sz]ation|ornament|typography/,'Design'],[/painter|artist|\bart\b/,'Art'],
+ [/author|cartoonist|celebrit|biograph/,'Biography & Autobiography'],[/authorship|english language|rhetoric|writing|journalism/,'Language Arts & Disciplines'],
+ [/motivation|conduct of life|self-actualization|mental discipline|success|habit/,'Self-Help'],[/physicist|science/,'Science'],
+ [/political|politics/,'Political Science'],[/anthropolog|information society|sociolog/,'Social Science'],[/africa|asia|korea|history|war/,'History'],
+ [/soccer|football|sport|chess/,'Sports & Recreation'],[/gangster|crime/,'True Crime'],[/psycholog/,'Psychology'],[/philosoph/,'Philosophy'],
+ [/poetry|poems/,'Poetry'],[/religio|christian|bible|theolog/,'Religion'],[/music/,'Music'],[/humou?r/,'Humor']];
+function normCat(c){c=String(c||'').split('/')[0].trim();if(!c)return '';const l=c.toLowerCase();if(BISAC_L[l])return BISAC_L[l];
+ // "Authorship" is checked before "author"
+ if(/authorship/.test(l))return 'Language Arts & Disciplines';for(const [re,v] of CAT_MAP)if(re.test(l))return v;return ''}
+const cats=a=>[...new Set((a||[]).map(normCat).filter(Boolean))];
+// Tidies stored categories once per device after the library loads; only `categories` changes.
+function tidyCats(){const ops=[];for(const b of S.lib){const n=cats(b.categories);if(JSON.stringify(n)!=JSON.stringify(b.categories||[]))ops.push({t:'put',b:Object.assign(copy(b),{categories:n})})}if(ops.length)change(ops)}
 function blank(o){return Object.assign({id:'',googleId:null,olWork:null,isbns:[],title:'',subtitle:'',authors:[],olAuthorKeys:[],published:'',publisher:'',pages:null,language:'',cover:'',synopsis:'',categories:[],themes:[],shelf:'want',formats:[],added:today(),reads:[],favourite:false,notes:'',highlights:false,readwiseId:null,source:'search',flag:null},o||{})}
 function fromVol(v){
  const i=v.volumeInfo||{},l=i.imageLinks||{};
@@ -1737,7 +1755,7 @@ function boot(){
 }
 /* ---------- Self-update (as Screen Log v3.3) ----------
    Bump BUILD here AND in version.json on every deploy, in the same commit. */
-const BUILD='2026-12-21.3';
+const BUILD='2026-12-21.4';
 async function checkUpdate(){
  if(window.RT_TEST)return;
  try{
@@ -1753,9 +1771,9 @@ async function checkUpdate(){
 let started=false;
 function startApp(){
  show('app');if(started)return;started=true;
- setView(pref.view);loadCache();rebuild();syncDown().then(()=>syncReader());checkUpdate();
+ setView(pref.view);loadCache();rebuild();syncDown().then(()=>{tidyCats();return syncReader()});checkUpdate();
  if(isPhone()&&ss.get(P+'full')!='1')showScan();
- document.addEventListener('visibilitychange',()=>{if(document.visibilityState=='visible'){checkUpdate();syncDown().then(()=>syncReader())}else{if(!$('vid').hidden){stopCam();sStat('Camera stopped. Tap Start scanning to carry on.')}if(hasPending())saveAll()}});
+ document.addEventListener('visibilitychange',()=>{if(document.visibilityState=='visible'){checkUpdate();syncDown().then(()=>{tidyCats();return syncReader()})}else{if(!$('vid').hidden){stopCam();sStat('Camera stopped. Tap Start scanning to carry on.')}if(hasPending())saveAll()}});
 }
 $('setupForm').onsubmit=async e=>{
  e.preventDefault();$('setupErr').textContent='';
@@ -1777,7 +1795,7 @@ $('setForm').onsubmit=async e=>{
  try{await checkConn(c);if($('uRw').value.trim()){c.rwToken=$('uRw').value.trim();await rwCheck(c.rwToken)}if($('uPass').value){c.salt=crypto.getRandomValues(new Uint32Array(2)).join('-');c.pass=await sha256(c.salt+$('uPass').value)}
   const repoChanged=c.owner!=cfg.owner||c.repo!=cfg.repo;cfg=c;ls.set(K_CFG,cfg);
   if(repoChanged){ls.del(K_CACHE);Object.assign(S,{index:{version:1,count:0},indexSha:null,indexDirty:false,lib:[],libSha:null,ovr:{},ovrSha:null,ovrDirty:false,pending:[]});rebuild()}
-  $('setbox').classList.remove('on');toast('Settings saved');syncDown().then(()=>syncReader(true))}
+  $('setbox').classList.remove('on');toast('Settings saved');syncDown().then(()=>{tidyCats();return syncReader(true)})}
  catch(err){$('uErr').textContent=err.message}
 };
 $('lockNow').onclick=()=>{try{sessionStorage.removeItem(K_UNLOCK)}catch(e){}cfg.remember=false;ls.set(K_CFG,cfg);$('setbox').classList.remove('on');show('lock')};
