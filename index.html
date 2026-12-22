@@ -17,10 +17,10 @@
 <style>
 /* Design system as Screen Log (spec 6.12); Read Tracker's own accent and format colours. */
 :root{color-scheme:light;--bg:#f6f5f2;--card:#fff;--ink:#16151a;--mute:#6b6873;--line:#e3e0da;--acc:#2f6b4f;--chip:#ecebe6;--ok:#2e9e58;--warn:#d9a441;--red:#c8372b;--hl:#e0b416;
- --f-physical:#8a5a2b;--f-kindle:#2563a8;--f-reader:#c99a12;--f-libby:#7a3fa0;--f-audiobook:#0e7490;--f-none:#b9b5ad;
+ --f-physical:#8a5a2b;--f-kindle:#2563a8;--f-reader:#c99a12;--f-library:#b03a6b;--f-libby:#7a3fa0;--f-audiobook:#0e7490;--f-none:#b9b5ad;
  --shadow:0 1px 2px rgba(0,0,0,.06),0 6px 18px rgba(0,0,0,.06)}
 :root[data-theme=dark]{color-scheme:dark;--bg:#111015;--card:#1b1a21;--ink:#f1efe9;--mute:#9b98a3;--line:#2c2a33;--acc:#6cc79b;--chip:#24222b;--red:#ff5a4c;--hl:#f3cd45;
- --f-physical:#d39b62;--f-kindle:#6ea8ea;--f-reader:#e8c050;--f-libby:#b98be0;--f-audiobook:#4fc0d6;--f-none:#4a4752;--shadow:0 1px 2px rgba(0,0,0,.4)}
+ --f-physical:#d39b62;--f-kindle:#6ea8ea;--f-reader:#e8c050;--f-library:#ee8fb4;--f-libby:#b98be0;--f-audiobook:#4fc0d6;--f-none:#4a4752;--shadow:0 1px 2px rgba(0,0,0,.4)}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip;padding-bottom:env(safe-area-inset-bottom)}
 h1,h2,h3,h4{font-family:Archivo,Inter,sans-serif;letter-spacing:-.01em}
@@ -773,12 +773,13 @@ const pills=b=>SH_ORDER.filter(s=>onShelf(b,s)).map(s=>`<span class="pill ${s}">
 
 
 
-const FMT={physical:'Physical',kindle:'Kindle',reader:'Reader',libby:'Libby',audiobook:'Audiobook'};
+const FMT={physical:'Physical',kindle:'Kindle',reader:'Reader',library:'Library book',libby:'Libby',audiobook:'Audiobook'};
 const FMT_ORDER=Object.keys(FMT);
 const FMT_ICON={
  physical:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h11.5a2 2 0 0 1 2 2V20H7a2 2 0 0 1-2-2z"/><path d="M5 18a2 2 0 0 1 2-2h11.5"/></svg>',
  kindle:'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="3" width="12" height="18" rx="2"/><path d="M9 7.5h6M9 10.5h6M9 13.5h4"/></svg>',
  reader:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="M9 12h6M9 15.5h6"/></svg>',
+ library:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h4v14H4zM10 5h4v14h-4z"/><path d="M16 6.2l3.4-.9 3.1 13-3.4.9z"/></svg>',
  libby:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9l9-5 9 5"/><path d="M5.5 10.5v7M10 10.5v7M14 10.5v7M18.5 10.5v7M3 20h18"/></svg>',
  audiobook:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="4.5" height="6" rx="1.5"/><rect x="16.5" y="14" width="4.5" height="6" rx="1.5"/></svg>'};
 const ICON_STAR='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg>';
@@ -1377,7 +1378,7 @@ function showPick(i){
   <span class="fl">Shelf · Choose one status, plus Owned if applicable</span><div class="shelfrow">${SH_ORDER.map(sh=>`<button class="chip" data-ps="${sh}" aria-pressed="${pickOn(s,sh)}">${esc(SH[sh])}</button>`).join('')}</div>
   <span class="fl">Format ${pickOwned(s)?'':'<span style="font-weight:400">(optional)</span>'}</span><div class="fmtrow">${FMT_ORDER.map(f=>`<button class="chip" data-pfm="${f}" aria-pressed="${s.fmt==f}">${fi(f)} ${FMT[f]}</button>`).join('')}</div>
   ${m&&m.sure?'':whyField(s,'add')}
-  <p class="hint">${s.fmt=='audiobook'?'Select Owned if purchased.':s.fmt=='physical'?'Switch off Owned for a borrowed copy.':'Tap Owned to override the format default.'}</p><div class="err" id="pickErr"></div>
+  <p class="hint">${s.fmt=='audiobook'?'Select Owned if purchased.':s.fmt=='physical'?'For a library copy, choose Library book. For any other borrowed copy, switch off Owned.':'Tap Owned to override the format default.'}</p><div class="err" id="pickErr"></div>
   <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="ib primary" id="pickGo">Add to ${esc(shelfLabel(s))}</button><button class="ib" id="pickBack">Back to results</button></div></div></div>`};
  pickState.draw=draw;draw();
 }
@@ -1587,7 +1588,7 @@ function drawCard(){
  ${m?'':`<span class="fl">Shelf · Choose one status, plus Owned if applicable</span><div class="shelfrow">${SH_ORDER.map(sh=>`<button class="chip" data-sps="${sh}" aria-pressed="${pickOn(SC,sh)}">${esc(SH[sh])}</button>`).join('')}</div>`}
  <span class="fl">Format</span><div class="fmtrow">${FMT_ORDER.map(f=>`<button class="chip" data-spf="${f}" aria-pressed="${SC.fmt==f}">${fi(f)} ${FMT[f]}</button>`).join('')}</div>
  ${m?'':whyField(SC,'scan')}
- ${m?'':'<p class="hint">Switch off Owned for a borrowed copy. Select Owned for a purchased audiobook.</p>'}<div class="sbtns" style="margin-top:14px"><button class="ib primary" id="scOk" ${already?'disabled':''}>${m?`Add ${esc(FMT[SC.fmt].toLowerCase())}`:'Add to batch'}</button><button class="ib" id="scSkip">Skip</button></div></div>`;
+ ${m?'':'<p class="hint">For a library copy, choose Library book. For any other borrowed copy, switch off Owned. Select Owned for a purchased audiobook.</p>'}<div class="sbtns" style="margin-top:14px"><button class="ib primary" id="scOk" ${already?'disabled':''}>${m?`Add ${esc(FMT[SC.fmt].toLowerCase())}`:'Add to batch'}</button><button class="ib" id="scSkip">Skip</button></div></div>`;
 }
 function addToBatch(){
  const s=SC;if(!s)return;
@@ -1906,7 +1907,7 @@ function boot(){
 }
 /* ---------- Self-update (as Screen Log v3.3) ----------
    Bump BUILD here AND in version.json on every deploy, in the same commit. */
-const BUILD='2026-12-22.8';
+const BUILD='2026-12-22.9';
 async function checkUpdate(){
  if(window.RT_TEST)return;
  try{
