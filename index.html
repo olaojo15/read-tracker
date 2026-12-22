@@ -852,7 +852,7 @@ const CAT_MAP=[[/motion picture|film|cinema|television|screenplay|actors|theater
  [/author|cartoonist|celebrit|biograph/,'Biography & Autobiography'],[/authorship|english language|rhetoric|writing|journalism/,'Language Arts & Disciplines'],
  [/motivation|conduct of life|self-actualization|mental discipline|success|habit/,'Self-Help'],[/physicist|science/,'Science'],
  [/political|politics/,'Political Science'],[/anthropolog|information society|sociolog/,'Social Science'],[/africa|asia|korea|history|war/,'History'],
- [/soccer|football|sport|chess/,'Sports & Recreation'],[/gangster|crime/,'True Crime'],[/psycholog/,'Psychology'],[/philosoph/,'Philosophy'],
+ [/soccer|football|sport|chess/,'Sports & Recreation'],[/psycholog/,'Psychology'],[/philosoph/,'Philosophy'],
  [/poetry|poems/,'Poetry'],[/religio|christian|bible|theolog/,'Religion'],[/music/,'Music'],[/humou?r/,'Humor']];
 function normCat(c){c=String(c||'').split('/')[0].trim();if(!c)return '';const l=c.toLowerCase();if(BISAC_L[l])return BISAC_L[l];
  // "Authorship" is checked before "author"
@@ -1907,7 +1907,7 @@ function boot(){
 }
 /* ---------- Self-update (as Screen Log v3.3) ----------
    Bump BUILD here AND in version.json on every deploy, in the same commit. */
-const BUILD='2026-12-22.9';
+const BUILD='2026-12-22.10';
 async function checkUpdate(){
  if(window.RT_TEST)return;
  try{
