@@ -843,7 +843,8 @@ function toIsbn13(s){s=String(s||'').replace(/[^0-9Xx]/g,'');if(s.length==13&&/^
 function htmlText(h){if(!h)return '';try{const d=new DOMParser().parseFromString(String(h).replace(/<br\s*\/?>/gi,'\n').replace(/<\/p>/gi,'\n\n'),'text/html');return d.body.textContent.replace(/\n{3,}/g,'\n\n').trim()}catch(e){return String(h)}}
 // Categories (v1.0.23): one tidy list of BISAC top-level headings. Google sends BISAC paths ("Fiction / Literary"), sometimes in capitals,
 // and sometimes library subject headings ("Motion picture producers and directors"); these are mapped to BISAC or dropped.
-const BISAC=['Antiques & Collectibles','Architecture','Art','Bibles','Biography & Autobiography','Body, Mind & Spirit','Business & Economics','Comics & Graphic Novels','Computers','Cooking','Crafts & Hobbies','Design','Drama','Education','Family & Relationships','Fiction','Foreign Language Study','Games & Activities','Gardening','Health & Fitness','History','House & Home','Humor','Juvenile Fiction','Juvenile Nonfiction','Language Arts & Disciplines','Law','Literary Collections','Literary Criticism','Mathematics','Medical','Music','Nature','Performing Arts','Pets','Philosophy','Photography','Poetry','Political Science','Psychology','Reference','Religion','Science','Self-Help','Social Science','Sports & Recreation','Study Aids','Technology & Engineering','Transportation','Travel','True Crime','Young Adult Fiction','Young Adult Nonfiction'];
+// 'UX' (v1.0.28) is Ola's own category, not a BISAC heading.
+const BISAC=['Antiques & Collectibles','Architecture','Art','Bibles','Biography & Autobiography','Body, Mind & Spirit','Business & Economics','Comics & Graphic Novels','Computers','Cooking','Crafts & Hobbies','Design','Drama','Education','Family & Relationships','Fiction','Foreign Language Study','Games & Activities','Gardening','Health & Fitness','History','House & Home','Humor','Juvenile Fiction','Juvenile Nonfiction','Language Arts & Disciplines','Law','Literary Collections','Literary Criticism','Mathematics','Medical','Music','Nature','Performing Arts','Pets','Philosophy','Photography','Poetry','Political Science','Psychology','Reference','Religion','Science','Self-Help','Social Science','Sports & Recreation','Study Aids','Technology & Engineering','Transportation','Travel','True Crime','UX','Young Adult Fiction','Young Adult Nonfiction'];
 const BISAC_L=Object.fromEntries(BISAC.map(c=>[c.toLowerCase(),c]));
 const CAT_MAP=[[/motion picture|film|cinema|television|screenplay|actors|theater|theatre/,'Performing Arts'],[/fiction|stories|novel|mystery|detective/,'Fiction'],
  [/business|advertising|consumer|management|marketing|economic|entrepreneur|leadership|finance/,'Business & Economics'],
@@ -1907,7 +1908,7 @@ function boot(){
 }
 /* ---------- Self-update (as Screen Log v3.3) ----------
    Bump BUILD here AND in version.json on every deploy, in the same commit. */
-const BUILD='2026-12-22.10';
+const BUILD='2026-12-23.1';
 async function checkUpdate(){
  if(window.RT_TEST)return;
  try{
