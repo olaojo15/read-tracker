@@ -307,7 +307,7 @@ details.more2 summary{cursor:pointer;font-weight:600;font-size:14px;margin:16px 
 .editread input[type=date]{height:40px;border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:0 8px;font-size:16px}
 .themes{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .themes .chip{display:inline-flex;gap:6px;align-items:center}
-.themes input{height:36px;border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:0 10px;font-size:16px;flex:1 1 160px}
+.themes input,.themes select{height:36px;border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:0 10px;font-size:16px;flex:1 1 160px}
 .dact{display:flex;flex-wrap:wrap;gap:8px;border-top:1px solid var(--line);padding-top:16px}
 .close{position:absolute;top:calc(10px + env(safe-area-inset-top));right:10px}
 @media(max-width:480px){.dtop{grid-template-columns:100px minmax(0,1fr);padding:18px 16px 12px}.dtop h2{font-size:21px}.dbody{padding:0 16px 24px}.kv{grid-template-columns:96px minmax(0,1fr)}}
@@ -1176,8 +1176,9 @@ function openDetail(id,keep){
   <div class="dsec"><h4>Reads</h4>${b.reads.length?`<ul class="reads">${order.map(([r,i])=>`<li><span class="what">${esc(readLine(r,b.manualShelf))}</span><button class="ib" data-re="${i}">Edit dates</button><button class="ib" data-rd="${i}">Remove</button>${editRead===i?editForm(r,i):''}</li>`).join('')}</ul>`:'<p class="kvs" style="margin:0">Not started. Move it to Currently reading when you start.</p>'}${canReread?`<div style="margin-top:8px"><button class="ib" data-act="reread" data-e="${esc(b.id)}">Start a reread</button></div>`:''}</div>
   <div class="dsec"><h4>Formats</h4><div class="fmtrow">${FMT_ORDER.map(f=>`<button class="chip" data-tf="${f}" aria-pressed="${b.formats.includes(f)}">${fi(f)} ${FMT[f]}</button>`).join('')}</div></div>
   <div class="dsec"><h4>Themes</h4><div class="themes">${b.themes.map(t=>`<span class="chip"><button class="lnk" data-fth="${esc(t)}">${esc(t)}</button><button class="lnk" data-rt="${esc(t)}" aria-label="Remove theme ${esc(t)}">✕</button></span>`).join('')}<input id="thIn" list="themeList" placeholder="Add a theme" autocomplete="off"><datalist id="themeList">${[...new Set(S.lib.flatMap(x=>x.themes))].sort().map(t=>`<option value="${esc(t)}">`).join('')}</datalist><button class="ib" id="thAdd" style="height:36px">Add</button></div></div>
+  <div class="dsec"><h4>Categories</h4><div class="themes">${b.categories.map(c=>`<span class="chip"><button class="lnk" data-fc="${esc(c)}">${esc(c)}</button><button class="lnk" data-rc="${esc(c)}" aria-label="Remove category ${esc(c)}">✕</button></span>`).join('')}<select id="catIn" aria-label="Choose a category"><option value="">Choose a category</option>${BISAC.filter(c=>!b.categories.includes(c)).map(c=>`<option>${esc(c)}</option>`).join('')}</select><button class="ib" id="catAdd" style="height:36px">Add</button></div></div>
   ${b.synopsis?`<div class="dsec"><h4>Synopsis</h4><p class="syn${synOpen||b.synopsis.length<500?'':' clip'}">${esc(b.synopsis)}</p>${!synOpen&&b.synopsis.length>=500?'<button class="more" id="synMore">Read more</button>':''}</div>`:''}
-  <div class="dsec"><dl class="kv">${b.categories.length?`<dt>Categories</dt><dd>${b.categories.map(c=>`<button class="lnk" data-fc="${esc(c)}">${esc(c)}</button>`).join(', ')}</dd>`:''}${b.isbns.length?`<dt>ISBN</dt><dd>${esc(b.isbns.join(', '))}</dd>`:''}</dl></div>
+  ${b.isbns.length?`<div class="dsec"><dl class="kv"><dt>ISBN</dt><dd>${esc(b.isbns.join(', '))}</dd></dl></div>`:''}
   <div class="dact"><button class="ib" data-wr="${esc(b.id)}"><span class="icn" style="margin:0;color:inherit">${ICON_PEN}</span> ${hasNote(b)?'Edit note':'Write note'}</button><button class="ib" data-act="fav" data-e="${esc(b.id)}" aria-pressed="${!!b.favourite}"><span class="icn star" style="margin:0;color:inherit">${ICON_STAR}</span> Favourite</button><button class="ib" data-act="hl" data-e="${esc(b.id)}" aria-pressed="${!!b.highlights}"><span class="icn" style="margin:0;color:inherit">${ICON_HL}</span> Has highlights</button><button class="ib" data-act="edit" data-e="${esc(b.id)}">Edit book</button><button class="ib" data-act="find" data-e="${esc(b.id)}">Find match</button><button class="ib" data-act="remove" data-e="${esc(b.id)}">Remove</button>${b.googleId?`<a class="ib" href="https://books.google.com/books?id=${enc(b.googleId)}" target="_blank" rel="noopener">Google Books ↗</a>`:''}${b.olWork?`<a class="ib" href="https://openlibrary.org/works/${enc(b.olWork)}" target="_blank" rel="noopener">Open Library ↗</a>`:''}</div>
  </div>`;
  $('drawer').classList.add('open');$('dscrim').classList.add('on');if(keep)$('drawer').scrollTop=sc;else $('dclose').focus();
@@ -1334,6 +1335,10 @@ function addTheme(){
  if(b.themes.includes(known)){$('thIn').value='';return}
  put({...copy(b),themes:[...b.themes,known]});
 }
+// Categories edited by hand (v1.0.29) come only from the fixed list; `catEdited` stops Find match and Look again replacing them.
+function setCats(list){const b=find(openId);if(b)put({...copy(b),categories:list(b.categories),catEdited:true})}
+function addCat(){const v=$('catIn').value;if(BISAC.includes(v))setCats(l=>[...new Set([...l,v])])}
+const keepCats=(nb,x)=>{if(x.catEdited){nb.categories=[...x.categories];nb.catEdited=true}};
 
 /* ---------- Add / find match (spec 6.8) ---------- */
 let ARES=[],addMode={mode:'add'},pickState=null;
@@ -1411,7 +1416,7 @@ async function lookAgain(btn){
  for(const x of list){btn.textContent=`Looking… ${++n} of ${list.length}`;
   try{const b=await lookup({title:x.title,authors:x.authors,isbn:x.isbns[0]});if(b.flag=='nomatch')continue;
    const keep=['id','shelf','want','intention','owned','former','formats','added','reads','favourite','notes','note','highlights','readwiseId','source','themes'];
-   const nb=Object.assign(b,Object.fromEntries(keep.map(k=>[k,copy(x)[k]])));nb.isbns=[...new Set([...x.isbns,...b.isbns])];
+   const nb=Object.assign(b,Object.fromEntries(keep.map(k=>[k,copy(x)[k]])));nb.isbns=[...new Set([...x.isbns,...b.isbns])];keepCats(nb,x);
    const m=findMatch(nb,nb.id);nb.flag=m&&m.sure?'checkedition':null;put(nb);found++;
   }catch(e){}
  }
@@ -1422,7 +1427,7 @@ async function useMatch(i,btn){
  try{
   const b=await completeBook(copy(r));
   const keep=['id','shelf','want','intention','owned','former','formats','added','reads','favourite','notes','note','highlights','readwiseId','source','themes'];
-  const nb=Object.assign(b,Object.fromEntries(keep.map(k=>[k,copy(x)[k]])));nb.isbns=[...new Set([...x.isbns,...b.isbns])];nb.flag=null;
+  const nb=Object.assign(b,Object.fromEntries(keep.map(k=>[k,copy(x)[k]])));nb.isbns=[...new Set([...x.isbns,...b.isbns])];keepCats(nb,x);nb.flag=null;
   put(nb);setOverride(ovrKey({isbn:x.isbns[0],title:x.title,authors:x.authors}),{gb:b.googleId});
   $('addbox').classList.remove('on');toast('Matched: '+nb.title);if(openId==x.id)openDetail(x.id);
  }catch(e){btn.disabled=false;toast("Couldn't use that match: "+e.message)}
@@ -1908,7 +1913,7 @@ function boot(){
 }
 /* ---------- Self-update (as Screen Log v3.3) ----------
    Bump BUILD here AND in version.json on every deploy, in the same commit. */
-const BUILD='2026-12-23.1';
+const BUILD='2026-12-24.1';
 async function checkUpdate(){
  if(window.RT_TEST)return;
  try{
@@ -2022,6 +2027,7 @@ document.addEventListener('click',async e=>{
  if(d.fc!=null){wholeLibrary();st.cat=d.fc;$('fCat').value=d.fc;render();return}
  if(d.ss){setShelf(openId,d.ss);return}
  if(d.tf){toggleFormat(openId,d.tf);return}
+ if(d.rc!=null){setCats(l=>l.filter(c=>c!=d.rc));return}
  if(d.rt!=null){const b=find(openId);if(b)put({...copy(b),themes:b.themes.filter(x=>x!=d.rt)});return}
  if(d.re!=null){editRead=editRead===+d.re?null:+d.re;openDetail(openId,true);return}
  if(d.rs!=null){saveReadEdit(+d.rs);return}
@@ -2044,6 +2050,7 @@ document.addEventListener('click',async e=>{
  if(t.id=='iCommit'){commitImport();return}
  if(t.id=='iFlagsGo'){change(IMP.flagsOnly.map(b=>({t:'put',b})));$('importbox').classList.remove('on');toast(`Highlights flag updated on ${pl(IMP.flagsOnly.length,'book')}`);IMP=null;return}
  if(t.id=='thAdd'){addTheme();return}
+ if(t.id=='catAdd'){addCat();return}
  if(t.id=='synMore'){synOpen=true;openDetail(openId,true);return}
  if(t.id=='dclose'){closeDetail();return}
 });
