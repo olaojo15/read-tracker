@@ -921,6 +921,45 @@ async function lookup(seed){
  if(!v&&!doc){b.flag='nomatch';b.id=makeId(b);return b}
  await completeBook(b,doc);b.id=makeId(b);return b;
 }
+/* ---------- Missing page counts (v1.0.33, spec 5.7) ----------
+   Any book saved without a page count, however it was added, is checked in the background against several catalogues.
+   This edition first: Google's full record, Open Library by ISBN, Libris (National Library of Sweden) by ISBN.
+   Then another edition of the same book: Open Library's English editions (middle value), then Google.
+   A count Ola types always wins: only blanks are filled. */
+const LIBRIS='https://libris.kb.se',okPages=n=>{n=Math.round(+n);return n>=8&&n<20000?n:null};
+// "vii, 320 pages", "xxxiii, 267 p.", "338 s." -> the main numbered run.
+const extentPages=t=>{if(/^\s*\d+\s*$/.test(t||''))return okPages(t);const m=[...String(t||'').matchAll(/(\d+)\s*(?:p|s|pages|sidor|pp)\b/gi)].map(x=>+x[1]);return m.length?okPages(Math.max(...m)):null};
+async function pgJson(u){const c=new AbortController(),t=setTimeout(()=>c.abort(),12000);try{const r=await fetch(u,{signal:c.signal});if(r.status==404)return null;if(!r.ok)throw new Error(r.status);return await r.json()}finally{clearTimeout(t)}}
+async function findPages(b){
+ let failed=false,work=b.olWork?'/works/'+b.olWork:'';const isbns=(b.isbns||[]).slice(0,2);
+ const gv=v=>okPages((v&&v.volumeInfo||{}).pageCount)||okPages((v&&v.volumeInfo||{}).printedPageCount);
+ const steps=[
+  ['Google Books',async()=>b.googleId?gv(await gb('/volumes/'+enc(b.googleId))):null],
+  ['Open Library',async()=>{for(const i of isbns){const e=await pgJson(`${OL}/isbn/${i}.json`);if(!e)continue;if(!work&&(e.works||[])[0])work=e.works[0].key;const n=okPages(e.number_of_pages)||extentPages(e.pagination);if(n)return n}return null}],
+  ['Libris',async()=>{for(const i of isbns){const d=await pgJson(`${LIBRIS}/find.jsonld?identifiedBy.value=${i}&_limit=5`);for(const x of (d&&d.items)||[]){if(!(x.identifiedBy||[]).some(y=>y.value==i))continue;for(const l of [].concat(x.extent||[]).flatMap(e=>[].concat(e.label||[]))){const n=extentPages(l);if(n)return n}}}return null}],
+  ['Open Library, another edition',async()=>{if(!work)return null;const d=await pgJson(`${OL}${work}/editions.json?limit=100`);
+   const a=((d&&d.entries)||[]).filter(e=>(e.languages||[]).some(l=>l.key=='/languages/eng')&&!/audio|cd|mp3/i.test(e.physical_format||'')).map(e=>+e.number_of_pages).filter(n=>n>=20&&okPages(n)).sort((x,y)=>x-y);return a.length?a[Math.floor((a.length-1)/2)]:null}],
+  ['Google Books, another edition',async()=>{const au=cleanAuthors(b.authors)[0];if(!b.title||!au)return null;const d=await gb(`/volumes?q=${enc('intitle:'+b.title+' inauthor:'+au)}&maxResults=10&printType=books`);
+   for(const v of d.items||[]){const i=v.volumeInfo||{};if(sameTitle(i.title,b.title,b.authors)&&authorOk(i.authors,b.authors,i.publisher)&&(i.language||'en').startsWith('en')&&gv(v))return gv(v)}return null}]];
+ for(const [src,f] of steps){try{const n=await f();if(n)return {pages:n,src}}catch(e){failed=true}}
+ return {pages:null,failed};
+}
+let pgBusy=false,pgT;const K_PG=P+'pg-tried';
+const pgSoon=()=>{clearTimeout(pgT);pgT=setTimeout(()=>fillPages(),3000)};
+async function fillPages(force){ // force (Refresh button): also retry books checked in the last week
+ if(!cfg||!navigator.onLine)return 0;if(pgBusy){if(!force)pgSoon();return 0}pgBusy=true;let filled=0;
+ try{
+  const tried=ls.get(K_PG)||{},todo=S.lib.filter(b=>!b.pages&&(force||!(Date.now()-tried[b.id]<7*864e5)));
+  for(let k=0;k<todo.length;k+=10){
+   const found=[];
+   await pool(todo.slice(k,k+10),3,async b=>{const r=await findPages(b);if(r.pages)found.push([b.id,r]);if(r.pages||!r.failed)tried[b.id]=Date.now()});
+   const ops=[];for(const [id,r] of found){const x=S.lib.find(y=>y.id==id);if(x&&!x.pages)ops.push({t:'put',b:{...copy(x),pages:r.pages,pagesFrom:r.src}})}
+   if(ops.length){change(ops);filled+=ops.length}
+   ls.set(K_PG,tried);
+  }
+ }catch(e){}finally{pgBusy=false}
+ return filled;
+}
 /* One book, many formats (spec 4.5): ISBN, then Google ID, then Open Library work, then title + first author.
    Returns {x, sure}. A title+author match where both have ISBNs but none shared is unsure ("checkedition"). */
 function findMatch(b,exclude,list=S.lib){
@@ -985,7 +1024,7 @@ function stampAdds(b){const old=S.lib.find(x=>x.id==b.id),now=new Date().toISOSt
  b.fAdded=Object.assign({},old&&old.fAdded,b.fAdded);
  b.formats.forEach(f=>{if(!b.fAdded[f]&&!(old&&old.formats.includes(f)))b.fAdded[f]=old?now:when});
  if(!b.addedAt)b.addedAt=old&&old.addedAt||(old?'':when)}
-function change(ops,restoring=false){for(const o of ops){if(!restoring&&o.t=='put')stampAdds(o.b);applyOp(S.lib,o);S.pending.push(o.t=='put'?{t:'put',id:o.b.id}:{t:'del',id:o.id})}saveCache();rebuild();scheduleSave()}
+function change(ops,restoring=false){for(const o of ops){if(!restoring&&o.t=='put')stampAdds(o.b);applyOp(S.lib,o);S.pending.push(o.t=='put'?{t:'put',id:o.b.id}:{t:'del',id:o.id})}saveCache();rebuild();scheduleSave();if(!restoring&&ops.some(o=>o.t=='put'&&!o.b.pages))pgSoon()}
 function replay(list,ops,local){for(const o of ops){if(o.t=='del'){applyOp(list,o);continue}const b=o.b?o.b:local.find(x=>x.id==o.id);if(b)applyOp(list,{t:'put',b})}}
 const put=b=>change([{t:'put',b}]);
 function setOverride(key,val){S.ovr[key]=val;S.ovrDirty=true;saveCache();scheduleSave()}
@@ -1832,6 +1871,7 @@ async function saveEdit(){
  if(y&&!/^\d{3,4}$/.test(y)){$('edErr').textContent='Year should be four digits, e.g. 1989.';return}
  if(pg&&!/^\d+$/.test(pg)){$('edErr').textContent='Pages should be a number.';return}
  const nb={...copy(b),title,subtitle:$('edS').value.trim(),authors:$('edA').value.split(',').map(a=>a.trim()).filter(Boolean),published:y,pages:pg?+pg:null,publisher:$('edPub').value.trim(),synopsis:$('edSyn').value.trim(),cover:ED.cover};
+ if(nb.pages!=b.pages)delete nb.pagesFrom; // Ola's own count
  const wasFlag=b.flag=='nomatch';if(wasFlag)nb.flag=null;
  put(nb);$('editbox').classList.remove('on');openDetail(b.id,true);toast(wasFlag?'Saved. It no longer needs a decision.':'Changes saved');ED=null;
 }
@@ -1895,6 +1935,7 @@ async function syncReader(manual){
    if(b.flag=='nomatch'){b.title=title;b.authors=authors;b.id=makeId(b)}
    if(!b.cover&&P.cover_url)b.cover=P.cover_url;
    if(isbn.length==13&&!b.isbns.includes(isbn))b.isbns.push(isbn);
+   if(!b.pages&&okPages(P.page_count)){b.pages=okPages(P.page_count);b.pagesFrom='Readwise Books'}
    Object.assign(b,{formats:['kindle'],themes:[],highlights:false,readwiseId:null,rbId:x.id,asin:P.asin||null,added:(x.created||new Date().toISOString()).slice(0,10),source:'kindle-sync',shelf:'owned',reads:[]});
    const m=findMatch(b);
    if(m&&!m.sure&&m.x.formats.includes('kindle'))m.sure=true;
@@ -1931,7 +1972,7 @@ function boot(){
 }
 /* ---------- Self-update (as Screen Log v3.3) ----------
    Bump BUILD here AND in version.json on every deploy, in the same commit. */
-const BUILD='2026-12-30.3';
+const BUILD='2026-12-30.4';
 async function checkUpdate(force){ // force: Ola tapped Refresh, so try the new build even if it was tried this session. Returns true when reloading.
  if(window.RT_TEST)return;
  try{
@@ -1955,14 +1996,16 @@ async function refreshAll(){
   await syncDown();if($('dot').classList.contains('err'))return; // the banner says what went wrong
   tidyCats();
   if(cfg.rwToken)await syncReader('refresh');else toast('Up to date');
+  while(pgBusy)await sleep(150);
+  const n=await fillPages(true);if(n)toast(`Page counts added for ${pl(n,'book')}`);
  }finally{refreshing=false;bs.forEach(b=>{b.classList.remove('busy');b.removeAttribute('aria-busy')})}
 }
 let started=false;
 function startApp(){
  show('app');if(started)return;started=true;
- setView(pref.view);loadCache();rebuild();syncDown().then(()=>{tidyCats();return syncReader()});checkUpdate();
+ setView(pref.view);loadCache();rebuild();syncDown().then(()=>{tidyCats();return syncReader()}).then(()=>fillPages());checkUpdate();
  if(isPhone()&&ss.get(P+'full')!='1')showScan();
- document.addEventListener('visibilitychange',()=>{if(document.visibilityState=='visible'){checkUpdate();syncDown().then(()=>{tidyCats();return syncReader()})}else{if(!$('vid').hidden){stopCam();sStat('Camera stopped. Tap Start scanning to carry on.')}if(hasPending())saveAll()}});
+ document.addEventListener('visibilitychange',()=>{if(document.visibilityState=='visible'){checkUpdate();syncDown().then(()=>{tidyCats();return syncReader()}).then(()=>fillPages())}else{if(!$('vid').hidden){stopCam();sStat('Camera stopped. Tap Start scanning to carry on.')}if(hasPending())saveAll()}});
 }
 $('setupForm').onsubmit=async e=>{
  e.preventDefault();$('setupErr').textContent='';
