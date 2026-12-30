@@ -1094,7 +1094,8 @@ const dupFinish=(b,finish,skip)=>b.reads.some((r,j)=>j!==skip&&r.status!='readin
 const copy=b=>JSON.parse(JSON.stringify(b));
 
 /* ---------- View state ---------- */
-const st={unread:false,shelf:'reading',year:'',months:new Set(),fmt:'',theme:'',cat:'',author:'',hl:false,fav:false,nt:false,q:'',pick:null};
+// Opens on the shelf last shown on this device (v1.0.35); Currently reading the first time.
+const st={unread:false,shelf:[...SH_ORDER,'all'].includes(pref.shelf)?pref.shelf:'reading',year:'',months:new Set(),fmt:'',theme:'',cat:'',author:'',hl:false,fav:false,nt:false,q:'',pick:null};
 let limit=150;
 function rebuild(){S.lib.forEach(reconcileProgress);buildFilters();render();if(openId){if(S.lib.some(b=>b.id==openId))openDetail(openId,true);else closeDetail()}}
 function matches(b,o={}){
@@ -1176,6 +1177,7 @@ function summary(){
  $('summary').dataset.y=Y;
 }
 function render(){
+ if(!st.pick&&pref.shelf!=st.shelf){pref.shelf=st.shelf;ls.set(K_PREF,pref)}
  [...$('fYear').children].forEach(b=>b.setAttribute('aria-pressed',(st.year||'*')==b.dataset.y));
  [...$('fMonth').children].forEach(b=>b.setAttribute('aria-pressed',st.months.has(+b.dataset.m)));
  [...$('fFmt').children].forEach(b=>b.setAttribute('aria-pressed',st.fmt==b.dataset.f));
@@ -1978,7 +1980,7 @@ function boot(){
 }
 /* ---------- Self-update (as Screen Log v3.3) ----------
    Bump BUILD here AND in version.json on every deploy, in the same commit. */
-const BUILD='2026-12-30.5';
+const BUILD='2026-12-30.6';
 async function checkUpdate(force){ // force: Ola tapped Refresh, so try the new build even if it was tried this session. Returns true when reloading.
  if(window.RT_TEST)return;
  try{
