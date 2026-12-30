@@ -1931,7 +1931,7 @@ function boot(){
 }
 /* ---------- Self-update (as Screen Log v3.3) ----------
    Bump BUILD here AND in version.json on every deploy, in the same commit. */
-const BUILD='2026-12-30.2';
+const BUILD='2026-12-30.3';
 async function checkUpdate(force){ // force: Ola tapped Refresh, so try the new build even if it was tried this session. Returns true when reloading.
  if(window.RT_TEST)return;
  try{
@@ -1951,9 +1951,10 @@ async function refreshAll(){
  try{
   if(!navigator.onLine){toast("You're offline. Try again when you're connected.");return}
   if(await checkUpdate(true))return;
+  while(syncing||rwBusy)await sleep(150); // let a sync already under way finish first (v1.0.32)
   await syncDown();if($('dot').classList.contains('err'))return; // the banner says what went wrong
   tidyCats();
-  if(cfg.rwToken&&!rwBusy)await syncReader('refresh');else toast('Up to date');
+  if(cfg.rwToken)await syncReader('refresh');else toast('Up to date');
  }finally{refreshing=false;bs.forEach(b=>{b.classList.remove('busy');b.removeAttribute('aria-busy')})}
 }
 let started=false;
