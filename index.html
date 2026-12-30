@@ -885,9 +885,15 @@ async function olFind(b){
  }catch(e){}
  return null;
 }
+// A barcode only Open Library knows has no title yet (v1.0.34): use the scanned edition's own title, as the work's title can be in the original language.
+async function olTitle(b,doc){
+ for(const i of (b.isbns||[]).slice(0,2)){try{const e=await olj('/isbn/'+i+'.json');if(e&&(e.title||'').trim()){b.title=e.title.trim();if(!b.subtitle)b.subtitle=(e.subtitle||'').trim();return}}catch(x){}}
+ if(doc&&doc.title)b.title=doc.title;
+}
 // Adds Open Library's work, author keys, original publication year, and cover/synopsis fallbacks (spec 5.3-5.4).
 async function completeBook(b,doc){
  if(doc===undefined)doc=await olFind(b);
+ if(!(b.title||'').trim())await olTitle(b,doc);
  if(doc){b.olWork=b.olWork||doc.key.replace('/works/','');if(!b.olAuthorKeys.length)b.olAuthorKeys=doc.author_key||[];if(!b.authors.length)b.authors=doc.author_name||[];if(doc.first_publish_year)b.published=String(doc.first_publish_year)}
  if(!b.cover||(await probeImg(b.cover))<100){
   const tries=[doc&&doc.cover_i?`${OLC}/b/id/${doc.cover_i}-L.jpg`:'',...b.isbns.slice(0,2).map(i=>`${OLC}/b/isbn/${i}-L.jpg?default=false`)].filter(Boolean);
@@ -1972,7 +1978,7 @@ function boot(){
 }
 /* ---------- Self-update (as Screen Log v3.3) ----------
    Bump BUILD here AND in version.json on every deploy, in the same commit. */
-const BUILD='2026-12-30.4';
+const BUILD='2026-12-30.5';
 async function checkUpdate(force){ // force: Ola tapped Refresh, so try the new build even if it was tried this session. Returns true when reloading.
  if(window.RT_TEST)return;
  try{
