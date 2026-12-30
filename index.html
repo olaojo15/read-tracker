@@ -210,6 +210,10 @@ aside{position:sticky;top:76px;align-self:start;max-height:calc(100vh - 90px);ov
 .mk svg,.fi svg,.icn svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}
 .mk.hl{color:var(--hl)}
 .fmts{position:absolute;bottom:6px;left:6px;display:flex;gap:3px}
+.pgs{display:inline-flex;align-items:center;height:22px;padding:0 6px;border-radius:5px;background:#ffd91a;color:#111;font:800 12px/1 Inter,sans-serif;white-space:nowrap;font-variant-numeric:tabular-nums}
+.tile .pgs{position:absolute;bottom:6px;right:6px;box-shadow:0 0 0 2px #111,0 2px 6px rgba(0,0,0,.5)}
+@media(max-width:480px){.tile .pgs{height:20px;padding:0 4px;font-size:11px;bottom:5px;right:5px}}
+.row .pgs{margin-left:6px;vertical-align:-2px;box-shadow:inset 0 0 0 1px rgba(0,0,0,.35)}
 .fi{width:22px;height:22px;border-radius:5px;display:inline-flex;align-items:center;justify-content:center;color:#fff}
 .fi svg{width:13px;height:13px}
 .tt{font-weight:600;font-size:14px;line-height:1.25;margin-top:8px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
@@ -1070,6 +1074,8 @@ function cover(b,cls=''){
  let h=0;for(const c of b.title||'')h=(h*31+c.charCodeAt(0))%360;
  return `<div class="ph" style="background:hsl(${h} 30% 38%)">${esc(b.title)}<small>${esc((b.authors||[])[0]||'')}</small></div>`;
 }
+// Page count tag (v1.0.30): solid yellow with a dark ring, the same in light and dark, so it stands out on any cover. No tag when the count is missing.
+const pgTag=b=>b.pages?`<span class="pgs" title="${pl(b.pages,'page')}">${b.pages.toLocaleString('en-GB')} pp</span>`:'';
 const fi=(f,big)=>`<span class="fi" title="${FMT[f]}" style="background:var(--f-${f})">${FMT_ICON[f]}</span>`;
 function options(sel,vals,label){const cur=sel.value;sel.innerHTML=`<option value="">${label}</option>`+vals.map(v=>`<option value="${esc(v)}">${esc(v)}</option>`).join('');sel.value=vals.includes(cur)?cur:''}
 function buildFilters(){
@@ -1082,11 +1088,11 @@ function buildFilters(){
  options($('fTheme'),cnt('themes'),'All themes');options($('fCat'),cnt('categories'),'All categories');
  $('authList').innerHTML=cnt('authors').slice(0,1500).map(v=>`<option value="${esc(v)}">`).join('');
 }
-const tile=b=>`<button class="tile" data-id="${esc(b.id)}"><div class="post">${cover(b)}${b.favourite||hasNote(b)||b.highlights?`<span class="marks">${b.favourite?`<span class="mk star" title="Favourite">${ICON_STAR}</span>`:''}${hasNote(b)?`<span class="mk" title="Has a note">${ICON_PEN}</span>`:''}${b.highlights?`<span class="mk hl" title="Has Readwise highlights">${ICON_HL}</span>`:''}</span>`:''}${b.formats.length?`<span class="fmts">${b.formats.map(f=>fi(f)).join('')}</span>`:''}</div><div class="tt">${esc(b.title)}</div><div class="ts">${esc(b.authors.join(', '))}</div></button>`;
+const tile=b=>`<button class="tile" data-id="${esc(b.id)}"><div class="post">${cover(b)}${b.favourite||hasNote(b)||b.highlights?`<span class="marks">${b.favourite?`<span class="mk star" title="Favourite">${ICON_STAR}</span>`:''}${hasNote(b)?`<span class="mk" title="Has a note">${ICON_PEN}</span>`:''}${b.highlights?`<span class="mk hl" title="Has Readwise highlights">${ICON_HL}</span>`:''}</span>`:''}${b.formats.length?`<span class="fmts">${b.formats.map(f=>fi(f)).join('')}</span>`:''}${pgTag(b)}</div><div class="tt">${esc(b.title)}</div><div class="ts">${esc(b.authors.join(', '))}</div></button>`;
 function row(b){
  const fd=doneReads(b).map(r=>r.finish).sort().pop(),cr=curRead(b);
  const when=b.shelf=='reading'&&cr?`since ${shortDate(cr.start)}`:fd&&(b.shelf=='read'||b.shelf=='dnf')?`${shortDate(fd)}${doneReads(b).find(r=>r.finish==fd).approx?' ≈':''}`:'';
- return `<button class="row" data-id="${esc(b.id)}"><div class="post">${cover(b)}</div><div><h4>${esc(b.title)}${b.favourite?`<span class="icn star" title="Favourite">${ICON_STAR}</span>`:''}${hasNote(b)?`<span class="icn pen" title="Has a note">${ICON_PEN}</span>`:''}${b.highlights?`<span class="icn" title="Has Readwise highlights">${ICON_HL}</span>`:''}</h4><p>${esc(b.authors.join(', '))}${b.published?' · '+esc(b.published):''}${b.formats.length?`<span class="rfm">${b.formats.map(f=>fi(f)).join('')}</span>`:''}</p></div><span class="d">${pills(b)}${when?`<span>${esc(when)}</span>`:''}</span></button>`;
+ return `<button class="row" data-id="${esc(b.id)}"><div class="post">${cover(b)}</div><div><h4>${esc(b.title)}${b.favourite?`<span class="icn star" title="Favourite">${ICON_STAR}</span>`:''}${hasNote(b)?`<span class="icn pen" title="Has a note">${ICON_PEN}</span>`:''}${b.highlights?`<span class="icn" title="Has Readwise highlights">${ICON_HL}</span>`:''}</h4><p>${esc(b.authors.join(', '))}${b.published?' · '+esc(b.published):''}${b.formats.length?`<span class="rfm">${b.formats.map(f=>fi(f)).join('')}</span>`:''}${pgTag(b)}</p></div><span class="d">${pills(b)}${when?`<span>${esc(when)}</span>`:''}</span></button>`;
 }
 function addKey(b){if(st.fmt)return (b.fAdded&&b.fAdded[st.fmt])||b.added||'';return [b.added||'',b.addedAt||'',...Object.values(b.fAdded||{})].sort().pop()}
 function sorted(items){
@@ -1095,7 +1101,7 @@ function sorted(items){
  const au=b=>fold(b.authors[0]||'').split(/\s+/).pop();
  if(st.shelf=='read'||st.shelf=='dnf')return items.map(b=>[b,fileDate(b)]).sort((a,b)=>b[1].localeCompare(a[1])||t(a[0],b[0])).map(x=>x[0]);
  if(st.shelf=='reading')return items.sort((a,b)=>((curRead(b)||{}).start||'').localeCompare((curRead(a)||{}).start||'')||t(a,b));
- if(st.shelf=='owned'){const s=pref.sort;return items.sort(s=='title'?t:s=='author'?(a,b)=>au(a).localeCompare(au(b))||t(a,b):s=='new'?nw:(a,b)=>addKey(a).localeCompare(addKey(b))||t(a,b))}
+ if(st.shelf=='owned'){const s=pref.sort;return items.sort(s=='title'?t:s=='author'?(a,b)=>au(a).localeCompare(au(b))||t(a,b):s=='short'?(a,b)=>(a.pages||Infinity)-(b.pages||Infinity)||t(a,b):s=='new'?nw:(a,b)=>addKey(a).localeCompare(addKey(b))||t(a,b))}
  return items.sort(nw);
 }
 function summary(){
@@ -1135,7 +1141,7 @@ function render(){
  $('fCount').textContent=act.length?`(${act.length})`:'';
  const items=sorted(S.lib.filter(b=>matches(b)));
  const total=S.lib.filter(b=>onShelf(b,st.shelf)).length;
- $('shead').innerHTML=`<h3>${st.shelf=='all'?'All books':esc(SH[st.shelf])}</h3><span class="stat">${items.length!=total?`${items.length} of ${pl(total,'book')}`:pl(total,'book')}</span><span class="grow"></span>${st.shelf=='owned'?`<button class="chip" data-unread="1" aria-pressed="${st.unread}">Unread</button><label class="stat" for="sortSel">Sort</label><select id="sortSel"><option value="new">Newest added first</option><option value="old">Longest waiting first</option><option value="title">Title</option><option value="author">Author</option></select>`:''}`;
+ $('shead').innerHTML=`<h3>${st.shelf=='all'?'All books':esc(SH[st.shelf])}</h3><span class="stat">${items.length!=total?`${items.length} of ${pl(total,'book')}`:pl(total,'book')}</span><span class="grow"></span>${st.shelf=='owned'?`<button class="chip" data-unread="1" aria-pressed="${st.unread}">Unread</button><label class="stat" for="sortSel">Sort</label><select id="sortSel"><option value="new">Newest added first</option><option value="old">Longest waiting first</option><option value="title">Title</option><option value="author">Author</option><option value="short">Shortest to longest</option></select>`:''}`;
  if(st.shelf=='owned')$('sortSel').value=pref.sort;
  if(pref.view=='notes'){renderJournal(items.sort((a,b)=>noteDate(b).localeCompare(noteDate(a))));return}
  if(!items.length){$('out').innerHTML=`<div class="status">${total?'Nothing on this shelf matches those filters.':'Nothing on this shelf yet.'}</div>`;render.more=false;return}
@@ -1913,7 +1919,7 @@ function boot(){
 }
 /* ---------- Self-update (as Screen Log v3.3) ----------
    Bump BUILD here AND in version.json on every deploy, in the same commit. */
-const BUILD='2026-12-24.1';
+const BUILD='2026-12-30.1';
 async function checkUpdate(){
  if(window.RT_TEST)return;
  try{
