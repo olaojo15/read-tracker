@@ -29,6 +29,7 @@ button,input,select{font:inherit;color:inherit}
 [hidden]{display:none!important}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 .ib{height:42px;min-width:42px;border:1px solid var(--line);background:var(--card);border-radius:21px;padding:0 14px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;text-decoration:none}
+.rfb svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.rfb.busy svg{animation:rfspin .9s linear infinite}@keyframes rfspin{to{transform:rotate(360deg)}}
 .ib.primary,.log{background:var(--acc);color:#fff;border-color:var(--acc);font-weight:600}
 :root[data-theme=dark] .ib.primary,:root[data-theme=dark] .log{color:#10130f}
 .ib:disabled{opacity:.5;cursor:default}
@@ -108,6 +109,7 @@ header{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--bg) 9
    <button id="vNotes" aria-pressed="false" title="Notes view">✎<span class="onlywide">&nbsp;Notes</span></button>
   </div>
   <button class="ib onlynarrow" id="openF">Filters <b id="fCount"></b></button>
+  <button class="ib nophone rfb" id="refresh" aria-label="Refresh" title="Refresh"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.7"/><path d="M20 4.5V11h-6.5"/></svg></button>
   <button class="ib nophone" id="theme" aria-label="Switch light or dark">◐</button>
   <button class="ib nophone" id="openS" aria-label="Settings">⚙</button>
   <button class="ib log" id="openAdd" aria-label="Add a book">+<span class="onlywide">&nbsp;Add</span></button>
@@ -145,6 +147,7 @@ aside{position:sticky;top:76px;align-self:start;max-height:calc(100vh - 90px);ov
  <div class="fg"><label for="fAuthor">Author</label><input id="fAuthor" list="authList" placeholder="Type a name" autocomplete="off"><datalist id="authList"></datalist></div>
  <button class="clear" id="clearF">Clear all filters</button>
  <div class="fg onlyphone" style="margin-top:14px"><button class="ib primary" id="toScan" style="width:100%">Scan books</button></div>
+ <div class="fg onlyphone"><button class="ib rfb" id="refresh2" style="width:100%"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.7"/><path d="M20 4.5V11h-6.5"/></svg> Refresh</button></div>
  <div class="fg onlyphone"><button class="ib" id="theme2" style="width:100%">◐ Switch light / dark</button></div>
  <div class="fg onlyphone"><button class="ib" id="openS2" style="width:100%">⚙ Settings</button></div>
 </aside>
@@ -173,7 +176,7 @@ aside{position:sticky;top:76px;align-self:start;max-height:calc(100vh - 90px);ov
 .flag .ib{height:34px;font-size:13px}
 .shead{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 16px;margin:4px 0 12px}
 .shead h3{margin:0;font-size:24px}
-.shead .grow{flex:1}
+.shead .grow{flex:1}.sortw{display:inline-flex;align-items:baseline;gap:8px}
 .shead select{height:36px;border:1px solid var(--line);background:var(--card);border-radius:10px;padding:0 8px;font-size:14px}
 .active{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
 .active .chip{background:var(--chip)}
@@ -1095,13 +1098,22 @@ function row(b){
  return `<button class="row" data-id="${esc(b.id)}"><div class="post">${cover(b)}</div><div><h4>${esc(b.title)}${b.favourite?`<span class="icn star" title="Favourite">${ICON_STAR}</span>`:''}${hasNote(b)?`<span class="icn pen" title="Has a note">${ICON_PEN}</span>`:''}${b.highlights?`<span class="icn" title="Has Readwise highlights">${ICON_HL}</span>`:''}</h4><p>${esc(b.authors.join(', '))}${b.published?' · '+esc(b.published):''}${b.formats.length?`<span class="rfm">${b.formats.map(f=>fi(f)).join('')}</span>`:''}${pgTag(b)}</p></div><span class="d">${pills(b)}${when?`<span>${esc(when)}</span>`:''}</span></button>`;
 }
 function addKey(b){if(st.fmt)return (b.fAdded&&b.fAdded[st.fmt])||b.added||'';return [b.added||'',b.addedAt||'',...Object.values(b.fAdded||{})].sort().pop()}
+// Sort menu on every shelf (v1.0.31). Each shelf keeps its own choice; the first option is that shelf's usual order.
+const SORTS={reading:[['start','Latest started first']],read:[['fin','Latest finished first']],dnf:[['fin','Latest finished first']],want:[['new','Newest added first'],['old','Longest waiting first']],owned:[['new','Newest added first'],['old','Longest waiting first']],all:[['new','Newest added first'],['old','Oldest added first']]};
+const sortOpts=s=>[...SORTS[s],['title','Title'],['author','Author'],['short','Shortest to longest']];
+const sortOf=s=>{const v=s=='owned'?pref.sort:(pref.sorts||{})[s];return sortOpts(s).some(o=>o[0]==v)?v:SORTS[s][0][0]};
+function setSort(v){if(st.shelf=='owned')pref.sort=v;else pref.sorts={...pref.sorts,[st.shelf]:v};ls.set(K_PREF,pref);limit=150;render()}
 function sorted(items){
  const t=(a,b)=>fold(a.title).localeCompare(fold(b.title));
  const nw=(a,b)=>addKey(b).localeCompare(addKey(a))||t(a,b);
  const au=b=>fold(b.authors[0]||'').split(/\s+/).pop();
- if(st.shelf=='read'||st.shelf=='dnf')return items.map(b=>[b,fileDate(b)]).sort((a,b)=>b[1].localeCompare(a[1])||t(a[0],b[0])).map(x=>x[0]);
- if(st.shelf=='reading')return items.sort((a,b)=>((curRead(b)||{}).start||'').localeCompare((curRead(a)||{}).start||'')||t(a,b));
- if(st.shelf=='owned'){const s=pref.sort;return items.sort(s=='title'?t:s=='author'?(a,b)=>au(a).localeCompare(au(b))||t(a,b):s=='short'?(a,b)=>(a.pages||Infinity)-(b.pages||Infinity)||t(a,b):s=='new'?nw:(a,b)=>addKey(a).localeCompare(addKey(b))||t(a,b))}
+ const s=sortOf(st.shelf);
+ if(s=='title')return items.sort(t);
+ if(s=='author')return items.sort((a,b)=>au(a).localeCompare(au(b))||t(a,b));
+ if(s=='short')return items.sort((a,b)=>(a.pages||Infinity)-(b.pages||Infinity)||t(a,b));
+ if(s=='old')return items.sort((a,b)=>addKey(a).localeCompare(addKey(b))||t(a,b));
+ if(s=='fin')return items.map(b=>[b,fileDate(b)]).sort((a,b)=>b[1].localeCompare(a[1])||t(a[0],b[0])).map(x=>x[0]);
+ if(s=='start')return items.sort((a,b)=>((curRead(b)||{}).start||'').localeCompare((curRead(a)||{}).start||'')||t(a,b));
  return items.sort(nw);
 }
 function summary(){
@@ -1141,12 +1153,12 @@ function render(){
  $('fCount').textContent=act.length?`(${act.length})`:'';
  const items=sorted(S.lib.filter(b=>matches(b)));
  const total=S.lib.filter(b=>onShelf(b,st.shelf)).length;
- $('shead').innerHTML=`<h3>${st.shelf=='all'?'All books':esc(SH[st.shelf])}</h3><span class="stat">${items.length!=total?`${items.length} of ${pl(total,'book')}`:pl(total,'book')}</span><span class="grow"></span>${st.shelf=='owned'?`<button class="chip" data-unread="1" aria-pressed="${st.unread}">Unread</button><label class="stat" for="sortSel">Sort</label><select id="sortSel"><option value="new">Newest added first</option><option value="old">Longest waiting first</option><option value="title">Title</option><option value="author">Author</option><option value="short">Shortest to longest</option></select>`:''}`;
- if(st.shelf=='owned')$('sortSel').value=pref.sort;
+ $('shead').innerHTML=`<h3>${st.shelf=='all'?'All books':esc(SH[st.shelf])}</h3><span class="stat">${items.length!=total?`${items.length} of ${pl(total,'book')}`:pl(total,'book')}</span><span class="grow"></span>${st.shelf=='owned'?`<button class="chip" data-unread="1" aria-pressed="${st.unread}">Unread</button>`:''}${pref.view!='notes'?`<span class="sortw"><label class="stat" for="sortSel">Sort</label><select id="sortSel">${sortOpts(st.shelf).map(([v,l])=>`<option value="${v}">${l}</option>`).join('')}</select></span>`:''}`;
+ if($('sortSel'))$('sortSel').value=sortOf(st.shelf);
  if(pref.view=='notes'){renderJournal(items.sort((a,b)=>noteDate(b).localeCompare(noteDate(a))));return}
  if(!items.length){$('out').innerHTML=`<div class="status">${total?'Nothing on this shelf matches those filters.':'Nothing on this shelf yet.'}</div>`;render.more=false;return}
  const shown=items.slice(0,limit),wrapList=a=>pref.view=='tile'?`<div class="grid">${a.map(tile).join('')}</div>`:`<div class="list">${a.map(row).join('')}</div>`;
- if(st.shelf=='read'||st.shelf=='dnf'){
+ if(sortOf(st.shelf)=='fin'){
   const groups=[];shown.forEach(b=>{const k=fileDate(b).slice(0,7);let g=groups[groups.length-1];if(!g||g.k!=k)groups.push(g={k,a:[]});g.a.push(b)});
   const n=k=>items.filter(b=>fileDate(b).startsWith(k)).length;
   $('out').innerHTML=groups.map(g=>`<div class="month"><h3>${g.k?`${MONL[+g.k.slice(5)-1]} ${g.k.slice(0,4)}`:'No finish date'}</h3><span>${pl(n(g.k),'book')}</span></div>`+wrapList(g.a)).join('');
@@ -1838,7 +1850,7 @@ function rwInfoShow(){const s=cfg.rwSince;$('rwInfo').textContent=cfg.rwToken?(s
 async function syncReader(manual){
  if(!cfg||!cfg.rwToken||rwBusy||!navigator.onLine)return;
  if(!manual&&cfg.rwLast&&Date.now()-cfg.rwLast<15*60e3)return;
- rwBusy=true;if(manual)toast('Checking Reader…');
+ rwBusy=true;if(manual)toast(manual=='refresh'?'Checking for new books…':'Checking Reader…');
  try{
   const since=cfg.rwSince||'2026-12-15T00:00:00Z',docs=[];
   for(const cat of ['epub','pdf']){let cur=null;do{
@@ -1895,7 +1907,7 @@ async function syncReader(manual){
   added.push(...kAdd);fmt.push(...kFmt);const kn=kAdd.length+kFmt.length;
   const n=added.length+fmt.length;
   if(n)toast(`From Readwise: ${added.length?pl(added.length,'new book'):''}${added.length&&fmt.length?', ':''}${fmt.length?pl(fmt.length,'format')+' added to books you have':''}`);
-  else if(manual)toast('Readwise: nothing new');
+  else if(manual)toast(manual=='refresh'?'Up to date':'Readwise: nothing new');
  }catch(e){if(manual||/token/.test(e.message))toast(e.message)}
  finally{rwBusy=false;if($('setbox').classList.contains('on'))rwInfoShow()}
 }
@@ -1919,18 +1931,30 @@ function boot(){
 }
 /* ---------- Self-update (as Screen Log v3.3) ----------
    Bump BUILD here AND in version.json on every deploy, in the same commit. */
-const BUILD='2026-12-30.1';
-async function checkUpdate(){
+const BUILD='2026-12-30.2';
+async function checkUpdate(force){ // force: Ola tapped Refresh, so try the new build even if it was tried this session. Returns true when reloading.
  if(window.RT_TEST)return;
  try{
   const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)return;
   const v=(await r.json()).build;if(!v||v==BUILD)return;
-  if(sessionStorage.getItem(P+'upd')==v)return; // tried this build once this session: don't loop
+  if(!force&&sessionStorage.getItem(P+'upd')==v)return; // tried this build once this session: don't loop
   if(!$('writer').hidden||document.querySelector('.modal.on')||$('drawer').classList.contains('open')||($('vid')&&!$('vid').hidden)||SC||BATCH.length)return; // never interrupt an open panel
   sessionStorage.setItem(P+'upd',v);
   try{saveCache()}catch(e){}
-  location.replace(location.pathname+'?v='+enc(v));
+  location.replace(location.pathname+'?v='+enc(v)+(force?'&t='+Date.now():''));return true;
  }catch(e){}
+}
+// Refresh button (v1.0.31): a new version of the app first (that reloads the page, which also syncs), otherwise the latest library, then new Reader and Kindle books.
+let refreshing=false;
+async function refreshAll(){
+ if(refreshing)return;refreshing=true;const bs=[$('refresh'),$('refresh2')];bs.forEach(b=>{b.classList.add('busy');b.setAttribute('aria-busy','true')});closeF();
+ try{
+  if(!navigator.onLine){toast("You're offline. Try again when you're connected.");return}
+  if(await checkUpdate(true))return;
+  await syncDown();if($('dot').classList.contains('err'))return; // the banner says what went wrong
+  tidyCats();
+  if(cfg.rwToken&&!rwBusy)await syncReader('refresh');else toast('Up to date');
+ }finally{refreshing=false;bs.forEach(b=>{b.classList.remove('busy');b.removeAttribute('aria-busy')})}
 }
 let started=false;
 function startApp(){
@@ -1979,6 +2003,7 @@ $('sTitleGo').onclick=async()=>{const q=$('sTitle').value.trim();if(q.length<2)r
 function setView(v){if(v=='notes'&&pref.view!='notes')st.shelf='all';pref.view=v;ls.set(K_PREF,pref);$('vTile').setAttribute('aria-pressed',v=='tile');$('vList').setAttribute('aria-pressed',v=='list');$('vNotes').setAttribute('aria-pressed',v=='notes');J.select=false;J.picked.clear();limit=150;render()}
 $('vTile').onclick=()=>setView('tile');$('vList').onclick=()=>setView('list');$('vNotes').onclick=()=>setView('notes');
 const toggleTheme=()=>{const r=document.documentElement;const dark=r.dataset.theme=='dark'||(!r.dataset.theme&&matchMedia('(prefers-color-scheme: dark)').matches);r.dataset.theme=dark?'light':'dark';pref.theme=r.dataset.theme;ls.set(K_PREF,pref)};
+$('refresh').onclick=refreshAll;$('refresh2').onclick=refreshAll;
 $('theme').onclick=toggleTheme;$('theme2').onclick=toggleTheme;
 $('openS').onclick=openSettings;$('openS2').onclick=openSettings;
 $('openAdd').onclick=()=>openAdd();
@@ -1993,7 +2018,7 @@ function clearAll(){Object.assign(st,{unread:false,year:'',months:new Set(),fmt:
 $('clearF').onclick=()=>{clearAll();render()};
 // A tap on an author, theme or category in the detail panel shows every matching book on every shelf.
 function wholeLibrary(){clearAll();st.shelf='all';closeDetail()}
-document.addEventListener('change',e=>{const c=e.target.closest('[data-pick]');if(c){c.checked?J.picked.add(c.dataset.pick):J.picked.delete(c.dataset.pick);c.closest('.jn').classList.toggle('picked',c.checked);const n=J.picked.size;$('jExport').textContent=`Export ${n} to Word`;$('jExport').disabled=!n;return}if(e.target.id=='sortSel'){pref.sort=e.target.value;ls.set(K_PREF,pref);render()}});
+document.addEventListener('change',e=>{const c=e.target.closest('[data-pick]');if(c){c.checked?J.picked.add(c.dataset.pick):J.picked.delete(c.dataset.pick);c.closest('.jn').classList.toggle('picked',c.checked);const n=J.picked.size;$('jExport').textContent=`Export ${n} to Word`;$('jExport').disabled=!n;return}if(e.target.id=='sortSel')setSort(e.target.value)});
 document.addEventListener('input',e=>{
  const where=e.target.dataset.why;
  if(where=='add'&&pickState)pickState.intention=e.target.value;
