@@ -845,6 +845,8 @@ const nameW=a=>new Set((a||[]).flatMap(x=>fold(x).replace(/[^a-z\s-]/g,' ').spli
 const surP=a=>new Set((a||[]).flatMap(x=>{const t=fold(x).replace(/[^a-z\s-]/g,' ').trim().split(/\s+/);return t.length?t[t.length-1].split('-'):[]}).filter(w=>w.length>1));
 const authorHit=(cand,seed,pub)=>{const sa=cleanAuthors(seed),A=nameW(sa),B=nameW([...(cand||[]),...(pub?[pub]:[])]);const P=new Set([...surP(sa),...surP(cand)]);const pf=fold(pub||'').replace(/[^a-z]/g,'');return [...A].some(w=>(B.has(w)&&P.has(w))||(w.length>3&&surP(sa).has(w)&&pf.includes(w)))};
 const authorOk=(cand,seed,pub)=>{if(!nameW(cleanAuthors(seed)).size)return true;if(!(cand||[]).length&&!pub)return true;return authorHit(cand,seed,pub)};
+// With no author to go by, a title's second part must agree too, so "Frida Kahlo: The Camera Seduced" isn't taken for "Frida Kahlo: The Last Interview" (v1.0.37).
+const subOk=(cand,seed,authors)=>{if(nameW(cleanAuthors(authors)).size)return true;const p=String(seed||'').split(/:|\s[-–]\s/),M=new Set(tWords(p[0])),w=tWords(p.slice(1).join(' ')).filter(x=>!M.has(x));if(!w.length)return true;const C=new Set(tWords(cand));return w.filter(x=>C.has(x)).length>=w.length/2};
 const normA=a=>fold((a||[])[0]).trim().split(/\s+/).pop().replace(/[^a-z]/g,'');
 function toIsbn13(s){s=String(s||'').replace(/[^0-9Xx]/g,'');if(s.length==13&&/^97[89]/.test(s))return s;if(s.length==10){const c='978'+s.slice(0,9);let t=0;for(let i=0;i<12;i++)t+=(+c[i])*(i%2?3:1);return c+((10-t%10)%10)}return null}
 function htmlText(h){if(!h)return '';try{const d=new DOMParser().parseFromString(String(h).replace(/<br\s*\/?>/gi,'\n').replace(/<\/p>/gi,'\n\n'),'text/html');return d.body.textContent.replace(/\n{3,}/g,'\n\n').trim()}catch(e){return String(h)}}
@@ -881,7 +883,7 @@ async function olFind(b){
  const F='&fields=key,title,author_name,author_key,first_publish_year,cover_i&limit=5';
  try{
   for(const isbn of (b.isbns||[]).slice(0,2)){const r=await olj('/search.json?isbn='+isbn+F);if(r.docs&&r.docs[0])return r.docs[0]}
-  if(b.title){const au=cleanAuthors(b.authors)[0];const r=await olj('/search.json?title='+enc(b.title.split(/[:(]/)[0].trim()||b.title)+(au?'&author='+enc(au):'')+F);return (r.docs||[]).find(d=>sameTitle(d.title,b.title,b.authors)&&authorOk(d.author_name,b.authors))||null}
+  if(b.title){const au=cleanAuthors(b.authors)[0];const r=await olj('/search.json?title='+enc(b.title.split(/[:(]/)[0].trim()||b.title)+(au?'&author='+enc(au):'')+F);return (r.docs||[]).find(d=>sameTitle(d.title,b.title,b.authors)&&authorOk(d.author_name,b.authors)&&subOk(d.title,b.title,b.authors))||null}
  }catch(e){}
  return null;
 }
@@ -910,12 +912,15 @@ async function lookup(seed){
  const O=ovr(),o=O[ovrKey(seed)]||{};let v=null;
  if(o.gb)v=await gb(`/volumes/${enc(o.gb)}`);
  else if(seed.isbn){const r=await gb(`/volumes?q=isbn:${seed.isbn}&maxResults=1`);v=(r.items||[])[0]||null}
+ // An ISBN read from a PDF's text (seed.check) could belong to another book mentioned in it, so the title has to agree (v1.0.37).
+ if(seed.check&&seed.isbn){let t=null;if(v)t=[v.volumeInfo.title,v.volumeInfo.subtitle].filter(Boolean).join(': ');else{const d=await olFind({isbns:[seed.isbn]});if(d)t=d.title}
+  if(!t||!(sameTitle(t,seed.title,seed.authors)||sameTitle(t.split(':')[0],seed.title,seed.authors))){v=null;seed={...seed,isbn:''}}}
  if(!v&&seed.title){
   const au=cleanAuthors(seed.authors)[0],t0=seed.title.replace(/\s*\((?:illustrated|unabridged|annotated)[^)]*\)/ig,'');
   const main=t0.split(/:|\s[-–]\s/)[0].trim(),sw=tWords(t0);
   // A shortened title ("The Devil's Candy Goes to Hollywood") counts when all its words are in the full title and the author is confirmed (v1.0.14).
   const part=i=>{if(sw.length<3||!authorHit(i.authors,seed.authors,i.publisher))return false;const W=new Set(tWords([i.title,i.subtitle].filter(Boolean).join(' ')));return sw.every(w=>W.has(w))};
-  const ok=x=>{const i=x.volumeInfo||{};return ((sameTitle(i.title,t0,seed.authors)||sameTitle([i.title,i.subtitle].filter(Boolean).join(': '),t0,seed.authors)||(main!=t0&&sameTitle(i.title,main,seed.authors)))&&authorOk(i.authors,seed.authors,i.publisher))||part(i)};
+  const ok=x=>{const i=x.volumeInfo||{};return subOk([i.title,i.subtitle].filter(Boolean).join(' '),t0,seed.authors)&&((sameTitle(i.title,t0,seed.authors)||sameTitle([i.title,i.subtitle].filter(Boolean).join(': '),t0,seed.authors)||(main!=t0&&sameTitle(i.title,main,seed.authors)))&&authorOk(i.authors,seed.authors,i.publisher)||part(i))};
   const qs=['intitle:'+t0+(au?' inauthor:'+au:''),t0+(au?' '+au:'')];if(main!=t0&&main.length>2)qs.push('intitle:'+main+(au?' inauthor:'+au:''));if(au)qs.push(t0);
   // Prefer an English-language edition; use another language only when no English edition matches (Ola, 13 Dec 2026).
   let other=null;for(const q of qs){const c=(r=>(r.items||[]).filter(ok))(await gb(`/volumes?q=${enc(q)}&maxResults=10&printType=books`));v=c.find(x=>((x.volumeInfo||{}).language||'').startsWith('en'))||null;other=other||c[0]||null;if(v)break}
@@ -1889,8 +1894,20 @@ async function saveEdit(){
    Ola's Readwise token (cfg.rwToken) stays in this browser. On opening the app (at most every 15 minutes) and from Settings,
    Reader EPUBs, and PDFs of 10,000+ words (20,000+ before v1.0.36), saved since the last sync are looked up and added to Owned with the Reader format.
    A book already on the shelves gains the Reader format; matching and flags work as in the importer.
-   Once per device (cfg.rwRe), PDFs of 10,000-19,999 words saved since 15 December 2026, which the old limit skipped, are checked too. */
+   Which PDFs are books (v1.0.37): 1. tagged "book" in Reader: always, whenever it was saved; 2. an ISBN in its text and no sign of
+   being a paper; 3. otherwise 10,000+ words. An ISBN found this way is also used to look the book up.
+   Once per device (cfg.rwRe==2), PDFs under 20,000 words saved since 15 December 2026 are checked again under these rules.
+   cfg.rwTag: tagged PDFs already dealt with on this device. A PDF already in the library (readerId) is never looked up again. */
 const RW_START='2026-12-15T00:00:00Z',PDF_MIN=10000,PDF_OLD=20000;
+const rwBookTag=d=>Object.entries(d.tags||{}).some(([k,v])=>[k,v&&v.name].some(x=>String(x||'').trim().toLowerCase()=='book'));
+const isbnOk=s=>{if(s.length==13)return /^97[89]\d{10}$/.test(s)&&[...s].reduce((t,c,i)=>t+c*(i%2?3:1),0)%10==0;return /^\d{9}[\dX]$/.test(s)&&[...s].reduce((t,c,i)=>t+(c=='X'?10:+c)*(10-i),0)%11==0};
+function isbnsIn(text){const out=[],add=x=>{x=x.replace(/[^0-9X]/gi,'').toUpperCase();if(isbnOk(x)){x=toIsbn13(x);if(!out.includes(x))out.push(x)}};
+ for(const m of text.matchAll(/\b97[89](?:[ \-\u2010-\u2013]?\d){10}\b|\b9 78\d{4} \d{6}\b/g))add(m[0]);
+ for(const m of text.matchAll(/ISBN(?:[- ]?10)?[:\s]*(\d(?:[ \-\u2010-\u2013]?\d){8}[ \-\u2010-\u2013]?[\dX])\b/gi))add(m[1]);
+ return out}
+const looksPaper=text=>/\bdoi\.org\/|\bdoi:?\s*10\.\d{4}|\b10\.\d{4,9}\/\S|\bISSN\b/i.test(text)||/working paper|\bABSTRACT\b/.test(text.slice(0,5000))||/working paper|\babstract\s*[:.\n]/i.test(text.slice(0,5000));
+async function rwText(id){const r=await fetch(`${RW}/v3/list/?id=${enc(id)}&withHtmlContent=true`,{headers:{Authorization:'Token '+cfg.rwToken}});if(!r.ok)throw new Error('Readwise error '+r.status);
+ const d=((await r.json()).results||[])[0];return d&&d.html_content?new DOMParser().parseFromString(d.html_content.replace(/<\/(p|div|h\d|li|td|tr)>|<br[^>]*>/gi,'\n$&'),'text/html').body.textContent:''}
 const RW='https://readwise.io/api',RW_BOOKS='https://readwise.io/books/api/v1';let rwBusy=false;
 async function rwCheck(t){let r;try{r=await fetch(RW+'/v2/auth/',{headers:{Authorization:'Token '+t}})}catch(e){throw new Error("Couldn't reach Readwise. Check your connection.")}if(r.status!=204&&!r.ok)throw new Error('Readwise didn\'t accept that access token.')}
 function rwAuthors(a){a=String(a||'').trim();if(!a)return [];
@@ -1902,20 +1919,28 @@ async function syncReader(manual){
  if(!manual&&cfg.rwLast&&Date.now()-cfg.rwLast<15*60e3)return;
  rwBusy=true;if(manual)toast(manual=='refresh'?'Checking for new books…':'Checking Reader…');
  try{
-  const since=cfg.rwSince||RW_START,re=!cfg.rwRe,docs=[];
+  const since=cfg.rwSince||RW_START,re=cfg.rwRe!=2,docs=[];
   for(const cat of ['epub','pdf']){let cur=null;do{
    const r=await fetch(`${RW}/v3/list/?category=${cat}&updatedAfter=${enc(re&&cat=='pdf'?RW_START:since)}${cur?'&pageCursor='+enc(cur):''}`,{headers:{Authorization:'Token '+cfg.rwToken}});
    if(r.status==401||r.status==403)throw new Error('Readwise no longer accepts your token. Add a new one in Settings.');
    if(r.status==429)throw new Error('Readwise is busy. Reader books will be checked again later.');
    if(!r.ok)throw new Error('Readwise error '+r.status);
    const j=await r.json();docs.push(...(j.results||[]));cur=j.nextPageCursor;}while(cur)}
+  const tagged=[];{let cur=null;do{const r=await fetch(`${RW}/v3/list/?category=pdf&tag=book${cur?'&pageCursor='+enc(cur):''}`,{headers:{Authorization:'Token '+cfg.rwToken}});
+   if(!r.ok)throw new Error(r.status==429?'Readwise is busy. Reader books will be checked again later.':'Readwise error '+r.status);
+   const j=await r.json();tagged.push(...(j.results||[]).filter(rwBookTag));cur=j.nextPageCursor}while(cur)}
+  const seenTag=new Set(cfg.rwTag||[]),inLib=new Set(S.lib.map(b=>b.readerId).filter(Boolean)),have=new Set(docs.map(d=>d.id));
+  const due=d=>rwBookTag(d)&&d.category=='pdf'&&!seenTag.has(d.id);
   const missed=d=>re&&d.category=='pdf'&&d.saved_at>RW_START&&(d.word_count||0)<PDF_OLD;
-  const fresh=docs.filter(d=>(d.saved_at>since||missed(d))&&!d.parent_id&&d.location!='feed'&&d.title&&(d.category=='epub'||(d.word_count||0)>=PDF_MIN))
+  const fresh=[...docs,...tagged.filter(d=>!have.has(d.id))].filter(d=>(d.saved_at>since||missed(d)||due(d))&&!inLib.has(d.id)&&!d.parent_id&&d.location!='feed'&&d.title)
    .sort((a,b)=>a.saved_at.localeCompare(b.saved_at));
   const ops=[],added=[],fmt=[];let newSince=since,stopped=false;
   for(const d of fresh){
-   const authors=rwAuthors(d.author);let b;
-   try{b=await lookup({title:d.title,authors})}catch(e){stopped=true;break} // Google unreachable: stop here and try again next time
+   const authors=rwAuthors(d.author);let b,isbn='';
+   try{
+    if(d.category=='pdf'){const tag=rwBookTag(d),short=(d.word_count||0)<PDF_MIN;
+     if(short||tag||!authors.length){const text=await rwText(d.id),is=isbnsIn(text);if(!tag&&short&&(!is.length||looksPaper(text))){if(d.saved_at>newSince)newSince=d.saved_at;continue}isbn=is[0]||''}}
+    b=await lookup({title:d.title,authors,isbn,check:true})}catch(e){stopped=true;break} // Google unreachable: stop here and try again next time
    if(b.flag=='nomatch'){b.title=d.title;b.authors=authors;b.id=makeId(b)}if(!b.cover&&d.image_url)b.cover=d.image_url;
    Object.assign(b,{formats:['reader'],themes:[],highlights:false,readwiseId:null,readerId:d.id,added:d.saved_at.slice(0,10),source:'reader-sync',shelf:'owned',reads:[]});
    const m=findMatch(b);
@@ -1923,10 +1948,12 @@ async function syncReader(manual){
    if(m&&m.sure){if(!m.x.formats.includes('reader')){const mm=mergeInto(m.x,b);ops.push({t:'put',b:mm});fmt.push(mm.title)}}
    else{if(m){b.flag=b.flag||'checkedition'}if(S.lib.some(x=>x.id==b.id))b.id+='_'+Math.random().toString(36).slice(2,7);ops.push({t:'put',b});added.push(b.title)}
    if(ops.length){change(ops.splice(0))}
+   if(rwBookTag(d))seenTag.add(d.id);
    if(d.saved_at>newSince)newSince=d.saved_at;
   }
   if(!stopped)newSince=docs.reduce((m,d)=>d.saved_at>m?d.saved_at:m,newSince);
-  if(!stopped)cfg.rwRe=1;
+  if(!stopped)cfg.rwRe=2;
+  cfg.rwTag=[...seenTag];
   cfg.rwSince=newSince;await vault.put(K_CFG,cfg);
   // Kindle books from Readwise Books (v1.0.22): every book whose creation_origin is "kindle", work books included.
   const kSince=cfg.rbSince||'',kb=[];let kcur=null;
@@ -1984,7 +2011,7 @@ function boot(){
 }
 /* ---------- Self-update (as Screen Log v3.3) ----------
    Bump BUILD here AND in version.json on every deploy, in the same commit. */
-const BUILD='2026-12-31.1';
+const BUILD='2026-12-31.2';
 async function checkUpdate(force){ // force: Ola tapped Refresh, so try the new build even if it was tried this session. Returns true when reloading.
  if(window.RT_TEST)return;
  try{
