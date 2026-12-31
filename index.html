@@ -1887,8 +1887,10 @@ async function saveEdit(){
 /* ---------- Settings ---------- */
 /* ---------- Sync from Readwise: Reader (v1.0.21) and Kindle via Readwise Books (v1.0.22) ----------
    Ola's Readwise token (cfg.rwToken) stays in this browser. On opening the app (at most every 15 minutes) and from Settings,
-   Reader EPUBs, and PDFs of 20,000+ words, saved since the last sync are looked up and added to Owned with the Reader format.
-   A book already on the shelves gains the Reader format; matching and flags work as in the importer. */
+   Reader EPUBs, and PDFs of 10,000+ words (20,000+ before v1.0.36), saved since the last sync are looked up and added to Owned with the Reader format.
+   A book already on the shelves gains the Reader format; matching and flags work as in the importer.
+   Once per device (cfg.rwRe), PDFs of 10,000-19,999 words saved since 15 December 2026, which the old limit skipped, are checked too. */
+const RW_START='2026-12-15T00:00:00Z',PDF_MIN=10000,PDF_OLD=20000;
 const RW='https://readwise.io/api',RW_BOOKS='https://readwise.io/books/api/v1';let rwBusy=false;
 async function rwCheck(t){let r;try{r=await fetch(RW+'/v2/auth/',{headers:{Authorization:'Token '+t}})}catch(e){throw new Error("Couldn't reach Readwise. Check your connection.")}if(r.status!=204&&!r.ok)throw new Error('Readwise didn\'t accept that access token.')}
 function rwAuthors(a){a=String(a||'').trim();if(!a)return [];
@@ -1900,14 +1902,15 @@ async function syncReader(manual){
  if(!manual&&cfg.rwLast&&Date.now()-cfg.rwLast<15*60e3)return;
  rwBusy=true;if(manual)toast(manual=='refresh'?'Checking for new books…':'Checking Reader…');
  try{
-  const since=cfg.rwSince||'2026-12-15T00:00:00Z',docs=[];
+  const since=cfg.rwSince||RW_START,re=!cfg.rwRe,docs=[];
   for(const cat of ['epub','pdf']){let cur=null;do{
-   const r=await fetch(`${RW}/v3/list/?category=${cat}&updatedAfter=${enc(since)}${cur?'&pageCursor='+enc(cur):''}`,{headers:{Authorization:'Token '+cfg.rwToken}});
+   const r=await fetch(`${RW}/v3/list/?category=${cat}&updatedAfter=${enc(re&&cat=='pdf'?RW_START:since)}${cur?'&pageCursor='+enc(cur):''}`,{headers:{Authorization:'Token '+cfg.rwToken}});
    if(r.status==401||r.status==403)throw new Error('Readwise no longer accepts your token. Add a new one in Settings.');
    if(r.status==429)throw new Error('Readwise is busy. Reader books will be checked again later.');
    if(!r.ok)throw new Error('Readwise error '+r.status);
    const j=await r.json();docs.push(...(j.results||[]));cur=j.nextPageCursor;}while(cur)}
-  const fresh=docs.filter(d=>d.saved_at>since&&!d.parent_id&&d.location!='feed'&&d.title&&(d.category=='epub'||(d.word_count||0)>=20000))
+  const missed=d=>re&&d.category=='pdf'&&d.saved_at>RW_START&&(d.word_count||0)<PDF_OLD;
+  const fresh=docs.filter(d=>(d.saved_at>since||missed(d))&&!d.parent_id&&d.location!='feed'&&d.title&&(d.category=='epub'||(d.word_count||0)>=PDF_MIN))
    .sort((a,b)=>a.saved_at.localeCompare(b.saved_at));
   const ops=[],added=[],fmt=[];let newSince=since,stopped=false;
   for(const d of fresh){
@@ -1920,9 +1923,10 @@ async function syncReader(manual){
    if(m&&m.sure){if(!m.x.formats.includes('reader')){const mm=mergeInto(m.x,b);ops.push({t:'put',b:mm});fmt.push(mm.title)}}
    else{if(m){b.flag=b.flag||'checkedition'}if(S.lib.some(x=>x.id==b.id))b.id+='_'+Math.random().toString(36).slice(2,7);ops.push({t:'put',b});added.push(b.title)}
    if(ops.length){change(ops.splice(0))}
-   newSince=d.saved_at;
+   if(d.saved_at>newSince)newSince=d.saved_at;
   }
   if(!stopped)newSince=docs.reduce((m,d)=>d.saved_at>m?d.saved_at:m,newSince);
+  if(!stopped)cfg.rwRe=1;
   cfg.rwSince=newSince;await vault.put(K_CFG,cfg);
   // Kindle books from Readwise Books (v1.0.22): every book whose creation_origin is "kindle", work books included.
   const kSince=cfg.rbSince||'',kb=[];let kcur=null;
@@ -1980,7 +1984,7 @@ function boot(){
 }
 /* ---------- Self-update (as Screen Log v3.3) ----------
    Bump BUILD here AND in version.json on every deploy, in the same commit. */
-const BUILD='2026-12-30.6';
+const BUILD='2026-12-31.1';
 async function checkUpdate(force){ // force: Ola tapped Refresh, so try the new build even if it was tried this session. Returns true when reloading.
  if(window.RT_TEST)return;
  try{
